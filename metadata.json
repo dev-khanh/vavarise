@@ -1,0 +1,6 @@
+{
+  "name": "Vavarise — Slide Banner Voucher Studio",
+  "description": "Thiết kế nâng cấp Slide Banner Voucher nổi bật cho ứng dụng làm đẹp Vavarise với hiệu ứng thị giác hiện đại và xuất file HTML độc lập.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

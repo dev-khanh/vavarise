@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    /* 80% Dominant Vavarise Teal & Light Clean Surfaces */
+    --vava-tbl: #1bd7d2;
+    --vava-tbr: #16ada8;
+    --vava-tbf: #ffffff;
+    --vava-tf: #1bd7d2;
+    --vava-teal: #1bd7d2;
+    --vava-teal-dark: #16ada8;
+    --vava-teal-deep: #0f7d79;
+    --vava-ice: #effbfa;
+    --vava-surface: #f9f9f9;
+    --vava-ink: #17252a;
+    --vava-muted: #566e74;
+
+    /* 20% High-Intent Vavarise Orange Accents (from poster) */
+    --vava-orange: #ff2442;
+    --vava-orange-deep: #ff2442;
+    --vava-orange-soft: #fff1f3;
+    --vava-gold: #ffb300;
+  }
+
+  html, body {
+    font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: #f9f9f9;
+    color: #17252a;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+@keyframes vavaWaveFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes vavaShimmer {
+  0% {
+    transform: translateX(-150%) skewX(-20deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.7;
+  }
+  60% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateX(260%) skewX(-20deg);
+    opacity: 0;
+  }
+}
+
+@keyframes vavaOrangeRipple {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.55;
+  }
+  75% {
+    transform: scale(1.16, 1.28);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.16, 1.28);
+    opacity: 0;
+  }
+}
+
+@keyframes vavaTealRipple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.65;
+  }
+  75% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+
+.animate-vava-wave {
+  animation: vavaWaveFloat 5s ease-in-out infinite;
+}
+
+.animate-vava-shimmer {
+  animation: vavaShimmer 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-vava-orange-ripple {
+  animation: vavaOrangeRipple 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-vava-teal-ripple {
+  animation: vavaTealRipple 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-vava-wave,
+  .animate-vava-shimmer,
+  .animate-vava-orange-ripple,
+  .animate-vava-teal-ripple {
+    animation: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
