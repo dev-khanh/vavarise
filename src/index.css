@@ -128,3 +128,37 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Welcome voucher popup: KTV art + tappable gift box */
+.vv-art{position:relative;width:100%;aspect-ratio:760/559;margin:0 auto -14px;top:-21px}
+/* soft mist at the bottom so the torso fades out instead of ending in a hard cut */
+.vv-art::after{content:"";position:absolute;left:-4%;right:-4%;bottom:-10px;height:42%;pointer-events:none;z-index:1;filter:blur(10px);background:radial-gradient(ellipse 34% 55% at 14% 70%,#ffffff2e,transparent 70%),radial-gradient(ellipse 40% 60% at 46% 82%,#ffffff26,transparent 70%),radial-gradient(ellipse 36% 55% at 82% 72%,#ffffff2e,transparent 70%),linear-gradient(to bottom,transparent,#0b9a9760 70%,#0a9a9680)}
+.vv-talent{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,#000 58%,#000a 78%,transparent 97%);mask-image:linear-gradient(to bottom,#000 58%,#000a 78%,transparent 97%);animation:vv-portrait 4s ease-in-out infinite}
+@keyframes vv-portrait{50%{transform:translateY(-2px)}}
+.vv-gift{position:absolute;z-index:2;left:13.5%;top:82.2%;width:22%;aspect-ratio:1.31;transform:translate(-50%,-100%);padding:0;background:transparent;border:0;isolation:isolate;touch-action:manipulation;cursor:pointer}
+.vv-present{position:absolute;inset:12% 4% 0;filter:drop-shadow(0 5px 5px #26251a50);animation:vv-gift-ready 2.6s ease-in-out infinite;transform-origin:50% 95%}
+@keyframes vv-gift-ready{0%,65%,100%{transform:rotate(0)}72%{transform:rotate(-4deg)}79%{transform:rotate(4deg)}86%{transform:rotate(-2deg)}93%{transform:rotate(2deg)}}
+.vv-box,.vv-lid-main{position:absolute;background:linear-gradient(135deg,#ff638f,#f83271 52%,#d91450);border:1px solid #fff4;box-shadow:inset 0 1px 1px #fff6}
+.vv-box{inset:35% 6% 0;border-radius:6% 6% 12% 12%;overflow:hidden}
+.vv-box::after,.vv-lid-main::after{content:"";position:absolute;inset:0 40%;background:linear-gradient(90deg,#ffbd58,#fff0bb 50%,#efaa48);box-shadow:1px 0 1px #87123755}
+.vv-lid{position:absolute;inset:0 0 57%;transform-origin:78% 75%;z-index:2}
+.vv-lid-main{inset:49% 0 0;border-radius:7% 7% 10% 10%;overflow:hidden}
+.vv-bow{position:absolute;left:50%;bottom:49%;width:0;height:0}
+.vv-bow::before,.vv-bow::after{content:"";position:absolute;bottom:-3px;width:19px;height:11px;border:4px solid #ffd88e}
+.vv-bow::before{right:-2px;transform:rotate(25deg);border-radius:60% 60% 30% 60%}
+.vv-bow::after{left:-2px;transform:rotate(-25deg);border-radius:60% 60% 60% 30%}
+.vv-gift.is-open .vv-present{animation:none}
+.vv-gift.is-open .vv-lid{animation:vv-lid-open .62s cubic-bezier(.2,.75,.3,1) forwards}
+.vv-gift.is-open .vv-box{animation:vv-box-pop .5s ease-out}
+@keyframes vv-lid-open{to{transform:translate(28%,-92%) rotate(23deg)}}
+@keyframes vv-box-pop{45%{transform:scale(1.08,.9)}}
+.vv-tap{position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);background:#fff;color:#a71645;padding:4px 8px;border-radius:20px;white-space:nowrap;font-size:11px;font-weight:800;box-shadow:0 2px 8px #17394135}
+.vv-gift.is-open .vv-tap{display:none}
+.vv-mini{position:absolute;z-index:1;left:50%;top:55%;transform:translate(-50%,0) scale(.45);background:#fff7db;color:#b91c4a;padding:6px 8px;border:1px dashed #ee7390;border-radius:7px;white-space:nowrap;font-weight:900;font-size:15px;opacity:0}
+.vv-gift.is-open .vv-mini{animation:vv-ticket-up .6s .13s cubic-bezier(.2,.75,.3,1) forwards}
+@keyframes vv-ticket-up{to{opacity:1;transform:translate(-50%,-190%) rotate(-8deg) scale(1)}}
+.vv-bits{position:absolute;inset:0;pointer-events:none}
+.vv-bits i{opacity:0;position:absolute;left:50%;top:50%;width:6px;height:11px;border-radius:2px;background:var(--c)}
+.vv-gift.is-open .vv-bits i{animation:vv-confetti .75s .1s ease-out forwards}
+@keyframes vv-confetti{15%{opacity:1}70%{opacity:.95}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(var(--r))}}
+@media (prefers-reduced-motion:reduce){.vv-talent,.vv-present{animation:none!important}}

@@ -42,6 +42,7 @@ import {
   ScreenId,
 } from '../../../types/app';
 import { BookingStepBar, MobilePageHeader, TechAvatar } from '../VavaArt';
+import { getOrderDurationMinutes } from '../../../utils/orderTimelineRules';
 
 interface BookingOrderScreensProps {
   screenId:
@@ -1443,10 +1444,74 @@ export const BookingOrderScreens: React.FC<BookingOrderScreensProps> = ({
 
   // C32: Chi tiết lịch hẹn
   if (screenId === 'C32' && activeOrder) {
+    const isCompleted = activeOrder.status === 'review' || activeOrder.status === 'done';
+    const orderTech = TECHNICIANS.find((t) => t.id === activeOrder.techId);
+    const durationMin = getOrderDurationMinutes(activeOrder);
+    const hm = (t?: string) => (t ? t.slice(0, 5) : '--:--');
+    const timeline = [
+      { label: 'Đã nhận', at: activeOrder.movingAt },
+      { label: 'Đã đến', at: activeOrder.arrivedAt },
+      { label: 'Đang phục vụ', at: activeOrder.startedAt },
+      { label: 'Hoàn thành', at: activeOrder.endedAt },
+    ];
     return (
       <div className="flex flex-col h-full bg-[#f9f9f9]">
-        <MobilePageHeader title="Chi tiết lịch hẹn" onBack={onBack} tealMode />
+        <MobilePageHeader title={isCompleted ? 'Chi tiết đơn hàng' : 'Chi tiết lịch hẹn'} onBack={onBack} tealMode />
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
+          {isCompleted ? (
+            <div className="p-4 rounded-[24px] border border-[#d6efeb] bg-gradient-to-br from-white to-[#effbf8]">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#dff3ec] text-[#14735f] text-[12px] font-bold">
+                    <Check className="w-3.5 h-3.5" /> Đã hoàn thành
+                  </span>
+                  <p className="mt-3 text-[20px] font-extrabold text-[#17252A] leading-tight">
+                    Dịch vụ đã hoàn thành
+                  </p>
+                  <p className="mt-1.5 text-[12px] text-[#566E74] leading-snug">
+                    {activeOrder.endedAt ? `Hoàn tất lúc ${hm(activeOrder.endedAt)}` : 'Đã hoàn tất'}
+                    <br />
+                    Cảm ơn bạn đã tin dùng
+                  </p>
+                </div>
+                <div className="shrink-0 w-[74px] h-[74px] rounded-full border-[7px] border-[#3ed6cb] flex flex-col items-center justify-center bg-white">
+                  <span className="text-[18px] font-extrabold text-[#17252A] leading-none">{durationMin}′</span>
+                  <span className="text-[9px] text-[#566E74] mt-0.5">/ {durationMin} phút</span>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-4 gap-2">
+                {timeline.map((st, i) => (
+                  <div key={st.label}>
+                    <p className="text-[10.5px] text-[#9aa8ab] tabular-nums">{hm(st.at)}</p>
+                    <div className="mt-1 h-[3px] rounded-full bg-[#3ed6cb]" />
+                    <p
+                      className={`mt-1.5 text-[10.5px] leading-tight ${
+                        i === timeline.length - 1 ? 'font-extrabold text-[#17252A]' : 'text-[#566E74]'
+                      }`}
+                    >
+                      {st.label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-dashed border-[#cfe9e5] flex items-center gap-3">
+                <TechAvatar
+                  initials={orderTech?.initials ?? activeOrder.techName.slice(0, 2)}
+                  imageUrl={orderTech?.avatarUrl}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <p className="text-[15px] font-extrabold text-[#17252A]">{activeOrder.techName}</p>
+                  <p className="text-[11.5px] text-[#566E74]">
+                    Kỹ thuật viên · <Star className="inline w-3 h-3 -mt-0.5 fill-[#566E74] text-[#566E74]" />{' '}
+                    {orderTech?.rating.toFixed(1) ?? '—'} · {orderTech?.reviewCount ?? 0} đánh giá
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="p-4 rounded-2xl bg-gradient-to-r from-[#1bd7d2] to-[#16ada8] text-white flex items-center justify-between">
             <div>
               <p className="text-[11px] font-bold opacity-85">
@@ -1463,8 +1528,21 @@ export const BookingOrderScreens: React.FC<BookingOrderScreensProps> = ({
               </p>
             </div>
           </div>
+          )}
 
           <div className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-2 text-[12.5px] tabular-nums">
+            <div className="flex items-center gap-3 pb-3 mb-1 border-b border-[#f0f0f0]">
+              <img
+                src={VAVA_PRODUCT_PHOTOS[activeOrder.category] ?? VAVA_PRODUCT_PHOTOS.spa}
+                alt=""
+                className="w-14 h-14 rounded-2xl object-cover shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-extrabold text-[#17252A] leading-snug">{activeOrder.serviceName}</p>
+                <p className="text-[11.5px] text-[#566E74]">{durationMin} phút · x1</p>
+              </div>
+              <span className="text-[14px] font-extrabold text-[#17252A]">{formatVnd(activeOrder.packageTotal)}</span>
+            </div>
             <div className="flex items-center justify-between">
               <span className="text-[#566E74]">Mã lịch hẹn</span>
               <span className="font-mono font-bold text-[#17252A]">
@@ -1519,27 +1597,70 @@ export const BookingOrderScreens: React.FC<BookingOrderScreensProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('C34')}
-            className="w-full p-4 rounded-[20px] bg-[#EFFBFB] border border-[#CBECEB] flex items-center justify-between cursor-pointer"
-          >
-            <div className="flex items-center gap-3 text-left">
-              <Shield className="w-5 h-5 text-[#16ADA8]" />
-              <div>
-                <p className="text-[13px] font-extrabold text-[#0F7D79]">
-                  Bảo vệ số điện thoại
-                </p>
-                <p className="text-[11px] text-[#566E74]">
-                  Ẩn số thật &amp; bảo mật liên lạc 2 chiều
-                </p>
-              </div>
+          <div className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-2 text-[12.5px]">
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-[#566E74] shrink-0">Thời gian</span>
+              <span className="font-bold text-[#17252A] tabular-nums">
+                {activeOrder.scheduleTime} · {activeOrder.scheduleDate}
+              </span>
             </div>
-            <ChevronRight className="w-4 h-4 text-[#16ADA8]" />
-          </button>
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-[#566E74] shrink-0">Địa chỉ</span>
+              <span className="font-bold text-[#17252A] text-right">{activeOrder.addressLabel}</span>
+            </div>
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-[#566E74] shrink-0">Mã đơn</span>
+              <span className="font-bold text-[#17252A] tabular-nums">{activeOrder.code}</span>
+            </div>
+          </div>
+
+          {isCompleted && (
+            <div className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-2 text-[12.5px]">
+              <div className="flex items-center justify-between">
+                <p className="text-[15px] font-extrabold text-[#17252A]">Hóa đơn điện tử</p>
+                <span className="px-2.5 py-1 rounded-full bg-[#dff3ec] text-[#14735f] text-[11px] font-bold">Đã xuất</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#566E74]">Số hóa đơn</span>
+                {/* mock: derived from the order code until a real invoice service exists */}
+                <span className="font-extrabold text-[#17252A] tabular-nums">
+                  {activeOrder.code.replace(/\D/g, '').slice(-8).padStart(8, '0')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#566E74]">Email nhận</span>
+                <span className="font-bold text-[#17252A]">ops.vavarise@gmail.com</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#566E74]">Gửi email</span>
+                <span className="font-bold text-[#17252A]">Đã gửi</span>
+              </div>
+              <p className="text-[11.5px] text-[#566E74] pt-1">Hóa đơn đã được gửi tới email của bạn.</p>
+            </div>
+          )}
         </div>
 
         <footer className="bg-white border-t border-[#eeeeee] px-4 py-3 flex items-center gap-3 shrink-0">
+          {isCompleted ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onToast('Đã ghi nhận! Vavarise sẽ liên hệ bạn sớm nhất.')}
+                className="flex-1 h-11 rounded-[20px] bg-white border-[1.5px] border-[#d6e6e5] text-[#17252A] font-bold text-[13px] cursor-pointer hover:bg-[#f9f9f9] transition-colors"
+              >
+                Góp ý / Khiếu nại
+              </button>
+              <button
+                type="button"
+                disabled={activeOrder.reviewed}
+                onClick={() => onNavigate('C33')}
+                className="flex-1 h-11 rounded-[20px] bg-[#1bd7d2] disabled:bg-[#cfeeed] disabled:text-[#566E74] text-[#17252A] font-bold text-[13px] cursor-pointer transition-colors"
+              >
+                {activeOrder.reviewed ? 'Đã đánh giá' : 'Đánh giá'}
+              </button>
+            </>
+          ) : (
+          <>
           <button
             type="button"
             onClick={() => onOpenChatWithTech(activeOrder.techId)}
@@ -1565,6 +1686,8 @@ export const BookingOrderScreens: React.FC<BookingOrderScreensProps> = ({
             >
               Đánh giá ngay
             </button>
+          )}
+          </>
           )}
         </footer>
       </div>

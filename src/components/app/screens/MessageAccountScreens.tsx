@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  CheckCircle2,
   ChevronRight,
   Clock,
   Copy,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Star,
   Ticket,
+  Trash2,
   UserCheck,
   Wallet,
 } from 'lucide-react';
@@ -108,6 +110,10 @@ interface MessageAccountScreensProps {
   checkedInToday: boolean;
   onCheckIn: () => void;
   addresses: AddressItem[];
+  selectedAddressId: string;
+  onSelectAddress: (id: string) => void;
+  onSetDefaultAddress: (id: string) => void;
+  onDeleteAddress: (id: string) => void;
   onAddAddress: (addr: Omit<AddressItem, 'id'>) => void;
   orders: OrderItem[];
   onViewServiceDetail?: (pkg: ServiceOption) => void;
@@ -144,6 +150,10 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
   checkedInToday,
   onCheckIn,
   addresses,
+  selectedAddressId,
+  onSelectAddress,
+  onSetDefaultAddress,
+  onDeleteAddress,
   onAddAddress,
   orders,
   onViewServiceDetail,
@@ -163,6 +173,7 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
   const [newAddrLabel, setNewAddrLabel] = useState('');
   const [newAddrDetail, setNewAddrDetail] = useState('');
   const [newAddrTag, setNewAddrTag] = useState<'Nhà' | 'Công ty' | 'Khác'>('Nhà');
+  const [newAddrIsDefault, setNewAddrIsDefault] = useState(false);
   const [activeCouponDetail, setActiveCouponDetail] = useState<CouponItem>(
     coupons[0]
   );
@@ -1144,7 +1155,7 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
       return (
         <div className="flex flex-col h-full bg-white">
           <MobilePageHeader title="Thêm địa chỉ dịch vụ" onBack={onBack} />
-          <div className="flex-1 p-6 space-y-4">
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
             <div>
               <label className="block text-[12.5px] font-bold mb-2">
                 Tên gợi nhớ (Tòa nhà / Khu dân cư)
@@ -1154,7 +1165,7 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
                 value={newAddrLabel}
                 onChange={(e) => setNewAddrLabel(e.target.value)}
                 placeholder="VD: Vinhomes Grand Park · Tòa S1"
-                className="w-full h-11 px-4 rounded-xl bg-[#f9f9f9] border border-[#eeeeee] text-[13px] outline-none"
+                className="w-full h-11 px-4 rounded-xl bg-[#f9f9f9] border border-[#eeeeee] text-[13px] outline-none focus:border-[#1bd7d2]"
               />
             </div>
             <div>
@@ -1166,7 +1177,7 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
                 value={newAddrDetail}
                 onChange={(e) => setNewAddrDetail(e.target.value)}
                 placeholder="Số nhà, tầng, đường, phường..."
-                className="w-full h-11 px-4 rounded-xl bg-[#f9f9f9] border border-[#eeeeee] text-[13px] outline-none"
+                className="w-full h-11 px-4 rounded-xl bg-[#f9f9f9] border border-[#eeeeee] text-[13px] outline-none focus:border-[#1bd7d2]"
               />
             </div>
             <div>
@@ -1177,7 +1188,7 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
                     key={tag}
                     type="button"
                     onClick={() => setNewAddrTag(tag)}
-                    className={`px-4 py-2 rounded-xl text-[12.5px] font-bold border cursor-pointer transition-colors ${
+                    className={`min-h-[40px] px-4 py-2 rounded-xl text-[12.5px] font-bold border cursor-pointer transition-colors ${
                       newAddrTag === tag
                         ? 'border-[#1bd7d2] bg-[#1bd7d2] text-white'
                         : 'border-[#1bd7d2]/60 bg-white text-[#16ada8] hover:bg-[#effbfb]'
@@ -1188,6 +1199,35 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
                 ))}
               </div>
             </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={newAddrIsDefault || addresses.length === 0}
+              onClick={() => {
+                if (addresses.length === 0) return;
+                setNewAddrIsDefault((v) => !v);
+              }}
+              className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-[#f9f9f9] border border-[#eeeeee] flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <div className="min-w-0">
+                <p className="text-[13px] font-bold text-[#17252A]">
+                  Đặt làm địa chỉ mặc định
+                </p>
+                <p className="text-[11.5px] text-[#566E74]">
+                  Tự động ưu tiên dùng cho các lịch hẹn tiếp theo
+                </p>
+              </div>
+              <span
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                  newAddrIsDefault || addresses.length === 0
+                    ? 'bg-[#1bd7d2] justify-end'
+                    : 'bg-[#d7dee0] justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-sm" />
+              </span>
+            </button>
           </div>
           <footer className="p-4 border-t border-[#eeeeee]">
             <button
@@ -1204,13 +1244,14 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
                   city: 'Hồ Chí Minh',
                   contactName: userProfile.nickname,
                   phone: userProfile.phone,
-                  isDefault: false,
+                  isDefault: newAddrIsDefault || addresses.length === 0,
                 });
                 setNewAddrLabel('');
                 setNewAddrDetail('');
+                setNewAddrIsDefault(false);
                 onBack();
               }}
-              className="w-full h-12 rounded-[20px] bg-[#1bd7d2] hover:bg-[#1bd7d2] text-white font-bold text-[14.5px] cursor-pointer transition-colors"
+              className="w-full h-12 rounded-[20px] bg-[#1bd7d2] hover:bg-[#16ada8] text-white font-bold text-[14.5px] cursor-pointer transition-colors"
             >
               Xác nhận lưu địa chỉ
             </button>
@@ -1219,32 +1260,126 @@ export const MessageAccountScreens: React.FC<MessageAccountScreensProps> = ({
       );
     }
 
+    const sortedAddresses = [...addresses].sort(
+      (a, b) => Number(b.isDefault) - Number(a.isDefault)
+    );
+
     return (
       <div className="flex flex-col h-full bg-[#f9f9f9]">
         <MobilePageHeader title="Địa chỉ của tôi" onBack={onBack} />
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {addresses.map((a) => (
-            <div
-              key={a.id}
-              className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-1"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-[13.5px] font-extrabold text-[#17252A]">
-                  {a.label}
-                </span>
-                <span className="text-[11px] font-bold text-[#ff2442]">
-                  {a.tag}
-                </span>
+          <div className="px-3.5 py-2.5 rounded-2xl bg-[#effbfb] border border-[#1bd7d2]/35 flex items-start gap-2.5">
+            <MapPin className="w-4 h-4 text-[#16ada8] shrink-0 mt-0.5" />
+            <p className="text-[11.5px] leading-relaxed text-[#333333]">
+              Địa chỉ <span className="font-bold text-[#16ada8]">Mặc định</span> tự
+              động áp dụng khi đặt lịch. Chạm vào thẻ bất kỳ để chọn dùng địa chỉ
+              khác ngay.
+            </p>
+          </div>
+
+          {sortedAddresses.map((a) => {
+            const isSelected = a.id === selectedAddressId;
+            return (
+              <div
+                key={a.id}
+                className={`rounded-2xl border transition-all ${
+                  isSelected
+                    ? 'bg-[#effbfb] border-[#1bd7d2] shadow-[0_2px_10px_rgba(27,215,210,0.12)]'
+                    : 'bg-white border-[#eeeeee]'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectAddress(a.id)}
+                  className="w-full p-4 pb-3 text-left cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <span className="mt-0.5 shrink-0">
+                        {isSelected ? (
+                          <CheckCircle2 className="w-[18px] h-[18px] text-[#16ada8]" />
+                        ) : (
+                          <span className="block w-[18px] h-[18px] rounded-full border-[1.5px] border-[#c8d2d5] bg-white" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <span className="text-[13.5px] font-extrabold text-[#17252A]">
+                            {a.label}
+                          </span>
+                          {a.isDefault && (
+                            <span className="text-[11px] font-bold text-[#00B26A]">
+                              · Mặc định
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[12px] text-[#566E74] leading-snug">
+                          {a.detail}
+                        </p>
+                        <p className="mt-1 text-[11.5px] font-medium text-[#6e8287] tabular-nums">
+                          {a.contactName} · {a.phone}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#ff2442] shrink-0">
+                      {a.tag}
+                    </span>
+                  </div>
+                </button>
+
+                <div className="px-4 py-2.5 border-t border-[#eeeeee]/80 flex items-center justify-between gap-2">
+                  {a.isDefault ? (
+                    <span className="text-[11.5px] font-bold text-[#00B26A] flex items-center gap-1.5">
+                      <Star className="w-3.5 h-3.5 fill-[#00B26A] text-[#00B26A]" />
+                      Mặc định khi đặt lịch
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onSetDefaultAddress(a.id)}
+                      className="min-h-[36px] px-2.5 -ml-2 rounded-xl text-[12px] font-bold text-[#16ada8] hover:bg-white/80 flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <Star className="w-3.5 h-3.5" />
+                      Đặt làm mặc định
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isSelected ? (
+                      <span className="text-[11.5px] font-extrabold text-[#16ada8] px-1">
+                        Đang chọn
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSelectAddress(a.id)}
+                        className="min-h-[36px] px-3 rounded-xl bg-[#effbfb] border border-[#1bd7d2]/60 text-[12px] font-bold text-[#16ada8] hover:bg-[#1bd7d2] hover:text-white cursor-pointer transition-colors"
+                      >
+                        Chọn địa chỉ
+                      </button>
+                    )}
+
+                    {!a.isDefault && addresses.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Xóa địa chỉ ${a.label}`}
+                        onClick={() => onDeleteAddress(a.id)}
+                        className="min-w-[36px] min-h-[36px] rounded-xl text-[#8c9ba0] hover:text-[#ff2442] hover:bg-[#fff1f3] flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-              <p className="text-[12px] text-[#566E74]">{a.detail}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <footer className="p-4 bg-white border-t border-[#eeeeee]">
           <button
             type="button"
             onClick={() => onNavigate('C44')}
-            className="w-full h-11 rounded-[20px] bg-[#1bd7d2] hover:bg-[#1bd7d2] text-white font-bold text-[13.5px] cursor-pointer transition-colors"
+            className="w-full h-11 rounded-[20px] bg-[#1bd7d2] hover:bg-[#16ada8] text-white font-bold text-[13.5px] cursor-pointer transition-colors"
           >
             + Thêm địa chỉ mới
           </button>

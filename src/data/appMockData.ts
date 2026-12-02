@@ -1569,3 +1569,10 @@ export const SVC_FLOW_MODULES: FlowModuleGroup[] = [
     ],
   },
 ];
+
+// Mask reviewer name: keep first word, hide the rest (e.g. "Minh Anh" -> "Minh A**")
+export function maskReviewerName(name: string): string {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  const last = rest.join(' ');
+  return last ? `${first} ${last[0]}**` : first;
+}

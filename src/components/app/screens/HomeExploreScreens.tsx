@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Compass,
-  Gift,
   Globe,
   Hash,
   Heart,
@@ -14,11 +13,9 @@ import {
   Play,
   Search,
   Share2,
-  ShieldCheck,
   Sparkles,
   Star,
   Tag,
-  Ticket,
   X,
 } from 'lucide-react';
 import {
@@ -48,7 +45,6 @@ import {
   MobilePageHeader,
   ServiceArtworkCard,
   TechAvatar,
-  VavaBrandLogo,
 } from '../VavaArt';
 import { KtvRankingSection } from '../KtvRankingSection';
 
@@ -190,28 +186,24 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
     return (
       <div className="flex flex-col h-full bg-[#f9f9f9] overflow-y-auto pb-4">
         {/* Top Brand + Location + Language */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#eeeeee] px-4 py-3 flex items-center justify-between gap-2">
-          <VavaBrandLogo variant="long" className="h-6 w-auto shrink-0" />
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#eeeeee] px-4 py-3 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('C05')}
+            className="flex-1 min-w-0 flex items-center gap-2.5 h-8 px-3 rounded-xl bg-[#F2F2F2] text-[12px] font-normal text-[#222] cursor-pointer text-left"
+          >
+            <MapPin className="w-4 h-4 text-[#333333] shrink-0" />
+            <span className="truncate">{currentAddr?.label.split('·')[0] || 'Chọn địa chỉ sử dụng dịch vụ...'}</span>
+          </button>
 
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('C05')}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#EFFBFB] border border-[#CFECEB] text-[11.5px] font-bold text-[#16ADA8] max-w-[148px] cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5 text-[#16ADA8] shrink-0" />
-              <span className="truncate">{currentAddr?.label.split('·')[0] || selectedCity}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenPopup('P02')}
-              aria-label="Chọn ngôn ngữ"
-              className="w-8 h-8 rounded-[20px] border border-[#eeeeee] bg-white flex items-center justify-center text-[#16ADA8] cursor-pointer shrink-0"
-            >
-              <Globe className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => onOpenPopup('P02')}
+            aria-label="Chọn ngôn ngữ"
+            className="w-8 h-8 rounded-full bg-[#F2F2F2] flex items-center justify-center text-[#333333] cursor-pointer shrink-0"
+          >
+            <Globe className="w-4 h-4" />
+          </button>
         </header>
 
         <div className="px-4 pt-3 space-y-4">
@@ -330,39 +322,30 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
             whileHover={{ y: -1, scale: 1.005 }}
             whileTap={{ scale: 0.985 }}
             onClick={() => onNavigate('C07')}
-            className="relative overflow-hidden w-full px-4 py-3 rounded-xl bg-gradient-to-r from-[#E7F0FF] via-[#F5F9FF] to-white flex items-center justify-between gap-3 text-left cursor-pointer shadow-[0_8px_22px_-12px_rgba(8,102,255,0.5)] transition-colors"
+            className="relative overflow-hidden w-full px-3.5 py-2.5 rounded-2xl bg-[#effbfb] border border-[#1bd7d2]/45 hover:border-[#1bd7d2] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
           >
-            <span className="animate-vava-shimmer absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-white/80 to-transparent pointer-events-none" />
-
             <div className="relative z-10 flex items-center gap-3 min-w-0">
-              <div className="relative shrink-0">
-                <span className="animate-vava-teal-ripple absolute inset-0 rounded-xl bg-[#0866FF]/40 pointer-events-none" />
-                <motion.span
-                  animate={{ scale: [1, 1.06, 1] }}
-                  transition={{ duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
-                  className="relative w-9 h-9 rounded-xl bg-[#0866FF] text-white flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(8,102,255,0.7)]"
-                >
-                  <ShieldCheck className="w-4.5 h-4.5" />
-                </motion.span>
-              </div>
+              <img
+                src="/assets/aistudio/3dicons-b91186-shield-front-transparent__1__95dcd9c2.png"
+                alt="Tiêu chuẩn Vavarise"
+                className="w-10 h-10 object-contain shrink-0"
+              />
               <div className="min-w-0">
-                <p className="text-[12.5px] font-extrabold text-[#0866FF] truncate">
+                <p className="text-[13px] font-extrabold text-[#16ada8] truncate">
                   Tiêu chuẩn phục vụ tại Vavarise
                 </p>
-                <p className="text-[11px] text-[#456367] font-medium truncate">
+                <p className="text-[11.5px] text-[#566E74] font-medium truncate">
                   Dụng cụ tiệt trùng UV · KTV xác thực · Minh bạch
                 </p>
               </div>
             </div>
 
-            <span className="relative z-10 w-7 h-7 rounded-full bg-[#0866FF] text-white flex items-center justify-center shrink-0 shadow-xs">
-              <ChevronRight className="w-4 h-4" />
-            </span>
+            <ChevronRight className="relative z-10 w-5 h-5 text-[#1bd7d2] shrink-0" />
           </motion.button>
 
           {/* 4 Core Service Categories (2x2 Bento Photo Cards) */}
           <section className="space-y-2">
-            <h2 className="text-[15px] font-extrabold text-[#17252A]">
+            <h2 className="text-[15px] font-extrabold text-[#333333]">
               Hôm nay bạn muốn trải nghiệm gì?
             </h2>
             <div className="grid grid-cols-2 gap-3">
@@ -403,11 +386,11 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
                         <div className="absolute inset-y-0 left-0 w-[70%] bg-gradient-to-r from-white via-white/65 to-transparent" />
                       </div>
 
-                      {/* Featured Orange Corner Star Ribbon */}
+                      {/* Featured Gold-Yellow Corner Star Ribbon */}
                       {isFeatured && (
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute top-0 right-0 z-[1] w-10 h-10 bg-[#ff2d92] [clip-path:polygon(0_0,100%_0,100%_100%)] flex items-start justify-end p-1.5"
+                          className="pointer-events-none absolute top-0 right-0 z-[1] w-7 h-7 bg-[#FFDD00] rounded-bl-[12px] flex items-center justify-center"
                         >
                           <Star className="w-3 h-3 fill-white text-white" />
                         </span>
@@ -447,39 +430,36 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
             onClick={() =>
               voucherClaimed ? onNavigate('C62') : onOpenWelcomeVoucher?.()
             }
-            className="relative overflow-hidden w-full px-4 py-3 rounded-xl bg-gradient-to-r from-[#fff1f3] via-white to-[#EFFBFB] border border-[#ff2d92] flex items-center justify-between gap-3 text-left cursor-pointer hover:border-[#ff2d92] transition-colors shadow-sm"
+            className="relative overflow-hidden w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF696] border border-[#F2D100] hover:border-[#E2C000] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors"
           >
-            <span className="animate-vava-shimmer absolute inset-y-0 w-14 bg-gradient-to-r from-transparent via-[#ff2442]/15 to-transparent pointer-events-none" />
             <div className="flex items-center gap-3 min-w-0 relative z-10">
-              <span className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff2d92] to-[#ff2d92] text-white flex items-center justify-center shrink-0 shadow-sm">
-                {voucherClaimed ? (
-                  <Ticket className="w-4.5 h-4.5" />
-                ) : (
-                  <Gift className="w-4.5 h-4.5" />
-                )}
-              </span>
+              <img
+                src="/assets/aistudio/3dicons-269bcd-gift-box-iso-transparent_bec5e520.png"
+                alt="Quà mở ứng dụng Vavarise"
+                className="w-11 h-11 object-contain shrink-0"
+              />
               <div className="min-w-0">
-                <p className="text-[12.5px] font-extrabold text-[#17252A] truncate">
+                <p className="text-[13px] font-extrabold text-[#17252A] truncate">
                   {voucherClaimed
-                    ? 'Voucher VAVA70K (-70K) đã sẵn sàng'
+                    ? 'Quà mở ứng dụng · -70K'
                     : 'Quà mở ứng dụng · Giảm 70K'}
                 </p>
-                <p className="text-[11px] text-[#999999] font-semibold truncate">
+                <p className="text-[11.5px] text-[#566E74] font-medium truncate">
                   {voucherClaimed
-                    ? 'Chạm để xem Ví mã ưu đãi của bạn'
+                    ? 'Mã VAVA70K đã sẵn sàng trong Ví ưu đãi'
                     : 'Áp dụng cho lịch hẹn đầu tiên tại nhà'}
                 </p>
               </div>
             </div>
-            <span className="relative z-10 px-3 py-2 rounded-lg bg-[#ff2d92] text-white text-[11px] font-extrabold shrink-0 whitespace-nowrap">
-              {voucherClaimed ? 'Xem mã' : 'Nhận ngay'}
+            <span className="relative z-10 px-3.5 py-2 rounded-xl bg-[#FFE01B] text-[#17252A] text-[12px] font-extrabold shrink-0 whitespace-nowrap">
+              {voucherClaimed ? 'Đã nhận ✓' : 'Nhận ngay'}
             </span>
           </motion.button>
 
           {/* Featured Service Products Gallery (Below first viewport fold) */}
           <section className="pt-2 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15.5px] font-extrabold text-[#17252A]">
+              <h2 className="text-[15.5px] font-extrabold text-[#333333]">
                 Dịch vụ đặt lịch nổi bật
               </h2>
               <button
@@ -547,7 +527,7 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
           {/* Recommended Technicians */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15.5px] font-extrabold text-[#17252A]">
+              <h2 className="text-[15.5px] font-extrabold text-[#333333]">
                 Chuyên viên gợi ý
               </h2>
               <button
@@ -664,7 +644,7 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
           {/* Bảng xếp hạng KTV (Top Chuyên viên Vavarise) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-[15.5px] font-extrabold text-[#17252A]">
+              <h2 className="text-[15.5px] font-extrabold text-[#333333]">
                 Bảng xếp hạng KTV
               </h2>
               <button
@@ -876,40 +856,65 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
 
           {/* Saved Customer Addresses */}
           <div className="space-y-2">
-            <p className="text-[12px] font-bold text-[#566E74]">
-              Địa chỉ đã lưu của tôi
-            </p>
-            {addresses.map((addr) => {
-              const active = addr.id === selectedAddressId;
-              return (
-                <button
-                  key={addr.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectAddress(addr.id);
-                    onBack();
-                  }}
-                  className={`w-full p-4 rounded-[20px] border text-left transition-all cursor-pointer ${
-                    active
-                      ? 'border-[#16ADA8] bg-[#EFFBFB]'
-                      : 'border-[#eeeeee] bg-white hover:border-[#16ADA8]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13.5px] font-extrabold text-[#17252A]">
-                      {addr.label}
-                    </span>
-                    <span className="text-[11px] font-bold text-[#ff2442]">
-                      {addr.tag}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] text-[#566E74]">{addr.detail}</p>
-                  <p className="mt-1 text-[11.5px] font-medium text-[#16ada8] tabular-nums">
-                    {addr.contactName} · {addr.phone}
-                  </p>
-                </button>
-              );
-            })}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[12px] font-bold text-[#566E74]">
+                Địa chỉ đã lưu của tôi
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('C43')}
+                className="text-[11.5px] font-bold text-[#16ada8] hover:underline cursor-pointer"
+              >
+                Quản lý / Đổi mặc định
+              </button>
+            </div>
+            {[...addresses]
+              .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+              .map((addr) => {
+                const active = addr.id === selectedAddressId;
+                return (
+                  <button
+                    key={addr.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectAddress(addr.id);
+                      onBack();
+                    }}
+                    className={`w-full p-4 rounded-[20px] border text-left transition-all cursor-pointer ${
+                      active
+                        ? 'border-[#16ADA8] bg-[#EFFBFB]'
+                        : 'border-[#eeeeee] bg-white hover:border-[#16ADA8]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                        <span className="text-[13.5px] font-extrabold text-[#333333]">
+                          {addr.label}
+                        </span>
+                        {addr.isDefault && (
+                          <span className="text-[11px] font-bold text-[#00B26A]">
+                            · Mặc định
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-bold text-[#ff2442] shrink-0">
+                        {addr.tag}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[12px] text-[#566E74]">{addr.detail}</p>
+                    <div className="mt-1 flex items-center justify-between gap-2">
+                      <p className="text-[11.5px] font-medium text-[#16ada8] tabular-nums">
+                        {addr.contactName} · {addr.phone}
+                      </p>
+                      {active && (
+                        <span className="text-[11px] font-extrabold text-[#16ada8] shrink-0">
+                          Đang chọn
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
           </div>
 
           <button
@@ -1027,7 +1032,7 @@ export const HomeExploreScreens: React.FC<HomeExploreScreensProps> = ({
               className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-3"
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-[14.5px] font-extrabold text-[#17252A]">
+                <h3 className="text-[14.5px] font-extrabold text-[#333333]">
                   {sec.title}
                 </h3>
                 <span className="font-mono text-[13px] font-extrabold text-[#ff2442]">

@@ -162,6 +162,10 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
   const [authPromptMessage, setAuthPromptMessage] = useState<string | null>(null);
   const [showIntroSplash, setShowIntroSplash] = useState(true);
   const [showWelcomeVoucher, setShowWelcomeVoucher] = useState(false);
+  const [giftOpen, setGiftOpen] = useState(false); // gift box opened inside the welcome voucher popup
+  useEffect(() => {
+    if (!showWelcomeVoucher) setGiftOpen(false);
+  }, [showWelcomeVoucher]);
   const [voucherClaimed, setVoucherClaimed] = useState(false);
   const [selectedCity, setSelectedCity] = useState('Hồ Chí Minh');
   const [addresses, setAddresses] = useState<AddressItem[]>(SAVED_ADDRESSES);
@@ -675,6 +679,9 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           orders={orders}
           activeOrderId={activeOrderId}
           onSelectOrder={setActiveOrderId}
+          onPatchOrder={(orderId, patch) =>
+            setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o)))
+          }
           onUpdateOrderStatus={(orderId, status, label) => {
             const target = orders.find((o) => o.id === orderId);
             setOrders((prev) =>
@@ -1087,6 +1094,12 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
             onToast('Điểm danh thành công! +50 điểm thưởng');
           }
         }}
+        selectedAddressId={bookingDraft.addressId}
+        onSelectAddress={(id) => setBookingDraft((prev) => ({ ...prev, addressId: id }))}
+        onSetDefaultAddress={(id) =>
+          setAddresses((prev) => prev.map((a) => ({ ...a, isDefault: a.id === id })))
+        }
+        onDeleteAddress={(id) => setAddresses((prev) => prev.filter((a) => a.id !== id))}
         addresses={addresses}
         onAddAddress={(addr) => {
           const id = `addr-${Date.now()}`;
@@ -1144,14 +1157,47 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
 
       {/* 5-Tab Bottom Navigation Bar on CUS Root Tabs */}
       {showCusBottomBar && (
+        <>
+        {/* Center logo floats in a smooth concave notch drawn into the bar background (SVG) */}
+        <button
+          type="button"
+          aria-label="Trang chủ"
+          onClick={() => onScreenChange('C04', false)}
+          className="absolute left-1/2 -translate-x-1/2 bottom-0 h-[62px] w-[72px] z-30 cursor-pointer"
+        >
+          <span className="absolute -top-[18px] left-1/2 -ml-7 w-14 h-14 [perspective:300px]">
+            <motion.span
+              className="relative block w-full h-full rounded-full drop-shadow-[0_6px_6px_rgba(22,173,168,0.35)]"
+              style={{ transformStyle: 'preserve-3d' }}
+              // pop out of the notch, wobble, settle, then rest (like the mascot in the reference video)
+              animate={{ y: [0, -9, 0, -3, 0, 0], scale: [1, 1.08, 1, 1.03, 1, 1], rotateY: [0, 14, -14, 6, 0, 0] }}
+              transition={{ duration: 2.8, times: [0, 0.18, 0.4, 0.55, 0.7, 1], repeat: Infinity, ease: 'easeInOut' }}
+              whileTap={{ scale: 0.9 }}
+            >
+              <img src="/vavarise/logo-circle.png" alt="" className="w-full h-full" />
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_30%_25%,rgba(255,255,255,0.55),transparent_55%)]"
+              />
+            </motion.span>
+          </span>
+        </button>
         <nav
           aria-label="Điều hướng chính ứng dụng"
-          className="h-[62px] bg-white/95 backdrop-blur-md border-t border-[#eeeeee] grid grid-cols-5 items-center px-1 shrink-0 z-20"
+          className="relative h-[62px] grid grid-cols-5 items-center px-1 shrink-0 z-20"
         >
+          <div aria-hidden="true" className="absolute inset-0 flex pointer-events-none">
+            <div className="flex-1 bg-white border-t border-[#eeeeee]" />
+            <svg width="120" height="62" viewBox="0 0 120 62" className="shrink-0">
+              <path d="M0 62V0.5H8C18 0.5 20 3 26 10A34 34 0 0 0 94 10C100 3 102 0.5 112 0.5H120V62Z" fill="#fff" />
+              <path d="M0 0.5H8C18 0.5 20 3 26 10A34 34 0 0 0 94 10C100 3 102 0.5 112 0.5H120" fill="none" stroke="#eeeeee" />
+            </svg>
+            <div className="flex-1 bg-white border-t border-[#eeeeee]" />
+          </div>
           {[
-            { id: 'C04' as const, label: 'Trang chủ', icon: Home },
-            { id: 'C08' as const, label: 'Kỹ thuật viên', icon: Users },
             { id: 'C15' as const, label: 'Khám phá', icon: Compass },
+            { id: 'C08' as const, label: 'Kỹ thuật viên', icon: Users },
+            { id: 'C04' as const, label: 'Trang chủ', icon: Home },
             {
               id: 'C58' as const,
               label: 'Tin nhắn',
@@ -1162,6 +1208,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
           ].map((tab) => {
             const Icon = tab.icon;
             const active = currentScreen === tab.id;
+            if (tab.id === 'C04') return <span key={tab.id} aria-hidden="true" />; // slot for the floating logo
             return (
               <button
                 key={tab.id}
@@ -1198,6 +1245,7 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
             );
           })}
         </nav>
+        </>
       )}
 
       {/* 5-Tab Bottom Navigation Bar on SVC Root Tabs (Figma: Đơn hàng, Thu nhập, Cộng đồng, Tin nhắn, Của tôi) */}
@@ -1452,97 +1500,127 @@ export const MobileAppShell: React.FC<MobileAppShellProps> = ({
               exit={{ scale: 0.88, opacity: 0, y: 16 }}
               transition={{ type: 'spring', stiffness: 320, damping: 24 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full rounded-[28px] bg-white overflow-hidden shadow-[0_28px_64px_-16px_rgba(16,80,78,0.55)] border border-[#BCE8E6]"
+              className="relative w-full rounded-[28px] bg-[#f9fdfc] shadow-[0_18px_70px_rgba(5,41,47,0.4)] border border-white/60 text-center"
             >
-              {/* Top celebratory Teal + Orange gradient header */}
-              <div className="relative bg-gradient-to-br from-[#1BD7D2] via-[#16ADA8] to-[#0E8380] px-6 pt-6 pb-6 text-white text-center overflow-hidden">
+              {/* Hero: KTV holding phone + tappable gift box (design: Vavarise-Demo-Mo-Qua) */}
+              <div className="relative rounded-t-[27px] px-[17px] pb-[18px] text-white [background:radial-gradient(ellipse_at_25%_0%,#35e0cb_0%,#0aaca5_45%,#067878_100%)]">
                 <button
                   type="button"
                   onClick={() => setShowWelcomeVoucher(false)}
                   aria-label="Đóng ưu đãi"
-                  className="absolute top-3.5 right-3.5 w-8 h-8 rounded-[20px] bg-white/20 flex items-center justify-center text-white cursor-pointer z-10"
+                  className="absolute top-3 right-3 w-9 h-9 rounded-full bg-[#eaffff]/15 border border-white/30 flex items-center justify-center text-white cursor-pointer z-30"
                 >
                   <X className="w-4 h-4" />
                 </button>
 
-                {/* Animated floating sparkles */}
-                <motion.div
-                  animate={{ y: [0, -5, 0], rotate: [0, 8, 0] }}
-                  transition={{ duration: 2.6, repeat: Infinity, ease: 'easeInOut' }}
-                  className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#ff2d92] to-[#ff2d92] text-white flex items-center justify-center mx-auto shadow-lg ring-4 ring-white/25"
-                >
-                  <Gift className="w-7 h-7" />
-                </motion.div>
+                <div className="vv-art">
+                  <img src="/vavarise/welcome-ktv.webp" alt="" className="vv-talent" />
+                  <button
+                    type="button"
+                    aria-label="Mở hộp quà nhận voucher 70.000 đồng"
+                    onClick={() => setGiftOpen(true)}
+                    className={`vv-gift ${giftOpen ? 'is-open' : ''}`}
+                  >
+                    <span className="vv-present" aria-hidden="true">
+                      <span className="vv-mini">−70K</span>
+                      <span className="vv-box" />
+                      <span className="vv-lid">
+                        <span className="vv-lid-main" />
+                        <span className="vv-bow" />
+                      </span>
+                    </span>
+                    <span className="vv-bits" aria-hidden="true">
+                      {Array.from({ length: 12 }).map((_, k) => {
+                        const ang = (Math.PI * 2 * k) / 12;
+                        return (
+                          <i
+                            key={k}
+                            style={
+                              {
+                                '--x': `${Math.cos(ang) * (45 + k * 3)}px`,
+                                '--y': `${Math.sin(ang) * (32 + k * 3) - 27}px`,
+                                '--r': `${k * 63}deg`,
+                                '--c': ['#fff2bb', '#ff75a1', '#ffda78', '#e8ffff'][k % 4],
+                              } as React.CSSProperties
+                            }
+                          />
+                        );
+                      })}
+                    </span>
+                    <span className="vv-tap">Chạm để mở</span>
+                  </button>
+                </div>
 
-                <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wider text-[#FFE2CF]">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.13em] text-[#feefc8]">
                   Quà chào mừng thành viên mới
                 </p>
-                <h2 className="mt-1 text-[21px] font-extrabold leading-tight">
-                  Tặng bạn Voucher 70.000đ
+                <h2 className="mt-1.5 text-[26px] font-extrabold leading-[1.1] tracking-[-0.04em]">
+                  Tặng bạn voucher 70.000đ
                 </h2>
-                <p className="mt-1 text-[12px] text-white/90">
-                  Áp dụng ngay cho lịch hẹn Làm móng, Nối mi, Trang điểm hoặc Spa tại nhà
+                <p className="mt-2 mx-auto max-w-[315px] text-[14px] leading-[1.43] text-[#f2ffff]">
+                  Dùng cho lịch hẹn làm móng, nối mi, trang điểm hoặc spa tại nhà.
                 </p>
               </div>
 
-              {/* Ticket card body */}
-              <div className="p-6 space-y-4 bg-[#f9f9f9]">
-                <div className="relative rounded-2xl bg-white border-2 border-dashed border-[#16ADA8]/55 p-4 flex items-center justify-between gap-3 overflow-hidden shadow-sm">
-                  <div className="animate-vava-shimmer absolute inset-y-0 w-16 bg-gradient-to-r from-transparent via-[#1BD7D2]/20 to-transparent pointer-events-none" />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-[#ff2442]">
-                      <Ticket className="w-4 h-4 shrink-0" />
-                      <span className="font-mono text-[12px] font-extrabold tracking-wide">
-                        VAVA70K
-                      </span>
+              {/* Coupon + actions */}
+              <div className="px-4 pt-[15px] pb-4">
+                <div
+                  className={`grid grid-cols-[1fr_auto] items-center gap-[9px] text-left rounded-[15px] border-[1.5px] border-dashed px-[13px] py-3 min-h-[101px] [background:linear-gradient(110deg,#fff_60%,#e1f7f2)] ${
+                    giftOpen ? 'border-[#1da99b]' : 'border-[#86cec6]'
+                  }`}
+                >
+                  <div>
+                    <div className="text-[13px] font-extrabold tracking-[0.075em] text-[#c01e54] mb-1 uppercase">
+                      {giftOpen ? 'VAVA70K' : 'Voucher chào mừng'}
                     </div>
-                    <p className="mt-1 text-[13.5px] font-extrabold text-[#17252A]">
-                      Ưu đãi Lịch hẹn đầu tiên
-                    </p>
-                    <p className="text-[11px] text-[#566E74] mt-0.5">
-                      Lịch hẹn từ 250.000 đ · HSD 31/12/2026
-                    </p>
+                    <strong className="block text-[16px] text-[#142d32]">Ưu đãi lịch hẹn đầu tiên</strong>
+                    <div className="mt-1 text-[12px] leading-[1.45] text-[#4d666d]">
+                      Lịch hẹn từ 250.000đ · HSD 31/12/2026
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-[22px] font-extrabold text-[#ff2442] tabular-nums leading-none">
-                      -70K
-                    </p>
-                    <p className="text-[10px] font-bold text-[#16ADA8] mt-1">
-                      Miễn phí lưu
-                    </p>
+                  <div className="text-[25px] font-extrabold tracking-[-0.05em] text-[#db235d] whitespace-nowrap">
+                    −70K
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                {!giftOpen ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      setVoucherClaimed(true);
-                      setBookingDraft((prev) => ({ ...prev, couponId: 'cp-1' }));
-                      setShowWelcomeVoucher(false);
-                      navigate('C18');
-                      onToast('Đã áp dụng Voucher VAVA70K (-70.000 đ)!');
-                    }}
-                    className="relative overflow-hidden w-full h-12 rounded-[20px] bg-[#1bd7d2] hover:bg-[#1bd7d2] text-white font-extrabold text-[14px] shadow-md cursor-pointer active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                    onClick={() => setGiftOpen(true)}
+                    className="block w-full min-h-[46px] mt-[11px] rounded-[13px] bg-[#087f7c] active:bg-[#056c69] text-white font-extrabold text-[14px] shadow-[0_4px_12px_rgba(4,124,118,0.15)] cursor-pointer"
                   >
-                    <span className="animate-vava-shimmer absolute inset-y-0 w-14 bg-gradient-to-r from-transparent via-white/30 to-transparent pointer-events-none" />
-                    <Sparkles className="w-4 h-4" />
-                    <span>Nhận Voucher &amp; Đặt lịch ngay</span>
+                    Mở quà nhận voucher
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoucherClaimed(true);
-                      setBookingDraft((prev) => ({ ...prev, couponId: 'cp-1' }));
-                      setShowWelcomeVoucher(false);
-                      onToast('Đã lưu Voucher VAVA70K (-70.000 đ) vào Ví ưu đãi!');
-                    }}
-                    className="w-full h-10 rounded-xl bg-white border-[1.5px] border-[#1bd7d2] text-[#16ada8] font-bold text-[12.5px] cursor-pointer hover:bg-[#effbfb] transition-colors"
-                  >
-                    Lưu vào Ví ưu đãi, dùng sau
-                  </button>
-                </div>
+                ) : (
+                  <div className="space-y-2 mt-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoucherClaimed(true);
+                        setBookingDraft((prev) => ({ ...prev, couponId: 'cp-1' }));
+                        setShowWelcomeVoucher(false);
+                        navigate('C18');
+                        onToast('Đã áp dụng Voucher VAVA70K (-70.000 đ)!');
+                      }}
+                      className="relative overflow-hidden w-full min-h-[46px] rounded-[13px] bg-[#087f7c] active:bg-[#056c69] text-white font-extrabold text-[14px] shadow-[0_4px_12px_rgba(4,124,118,0.15)] cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Nhận Voucher &amp; Đặt lịch ngay</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoucherClaimed(true);
+                        setBookingDraft((prev) => ({ ...prev, couponId: 'cp-1' }));
+                        setShowWelcomeVoucher(false);
+                        onToast('Đã lưu Voucher VAVA70K (-70.000 đ) vào Ví ưu đãi!');
+                      }}
+                      className="w-full h-10 rounded-xl bg-white border-[1.5px] border-[#1bd7d2] text-[#16ada8] font-bold text-[12.5px] cursor-pointer hover:bg-[#effbfb] transition-colors"
+                    >
+                      Lưu vào Ví ưu đãi, dùng sau
+                    </button>
+                  </div>
+                )}
               </div>
             </motion.div>
           </motion.div>

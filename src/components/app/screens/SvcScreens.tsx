@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LocationFill as MapPin } from '../VavaArt';
 import { AnimatePresence, motion } from 'motion/react';
 import {
@@ -16,19 +16,27 @@ import {
   Eye,
   EyeOff,
   FileText,
+  Flag,
   History,
   Image as ImageIcon,
+  Info,
   Landmark,
+  Lock,
   MessageCircle,
+  Navigation,
   PhoneCall,
+  Play,
   Plus,
+  QrCode,
   ReceiptText,
   RefreshCw,
+  RotateCcw,
   Search,
   SendHorizontal,
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Star,
   Tag,
@@ -49,12 +57,25 @@ import {
 import {
   ChatConversation,
   OrderItem,
+  OrderRuleEvent,
   OrderStatusKey,
   ScreenId,
   SvcBankCard,
   SvcIncomeEntry,
   SvcWithdrawRecord,
 } from '../../../types/app';
+import {
+  computeOrderMilestones,
+  evaluateArriveAction,
+  evaluateEndAction,
+  evaluateMoveAction,
+  evaluateStartAction,
+  formatSecToHM,
+  formatSecToHMS,
+  getOrderDurationMinutes,
+  parseTimeToSec,
+  TimelineActionEval,
+} from '../../../utils/orderTimelineRules';
 import { MobilePageHeader, TechAvatar } from '../VavaArt';
 
 interface SvcScreensProps {
@@ -62,6 +83,7 @@ interface SvcScreensProps {
   orders: OrderItem[];
   activeOrderId: string;
   onSelectOrder: (id: string) => void;
+  onPatchOrder: (orderId: string, patch: Partial<OrderItem>) => void;
   onUpdateOrderStatus: (orderId: string, status: OrderStatusKey, label: string) => void;
   svcBalance: number;
   svcIncomeLogs: SvcIncomeEntry[];
@@ -109,6 +131,7 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
   orders,
   activeOrderId,
   onSelectOrder,
+  onPatchOrder,
   onUpdateOrderStatus,
   svcBalance,
   svcIncomeLogs,
@@ -130,8 +153,67 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
 }) => {
   const [orderTab, setOrderTab] = useState<'all' | OrderStatusKey>('all');
   const [orderSearch, setOrderSearch] = useState('');
-  const [pinInput, setPinInput] = useState('');
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '']);
+  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const [otpError, setOtpError] = useState(false);
+  const [pinAttempts, setPinAttempts] = useState(0);
+  const [pinLockedUntil, setPinLockedUntil] = useState<number | null>(null);
+  const [lockRemainingSec, setLockRemainingSec] = useState(0);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [clientConfirmSent, setClientConfirmSent] = useState(false);
   const [hideBalance, setHideBalance] = useState(false);
+
+  // S02 Real System Clock (read-only, synced every second) & Rule Popup
+  const getSystemNowSec = () => {
+    const d = new Date();
+    return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+  };
+  const [systemNowSec, setSystemNowSec] = useState<number>(getSystemNowSec);
+  const [qaScenarioOpen, setQaScenarioOpen] = useState(false);
+  const [rulePopup, setRulePopup] = useState<{
+    evalResult: TimelineActionEval;
+    step: 'move' | 'arrive' | 'start' | 'end';
+    timeLabel: string;
+  } | null>(null);
+
+  useEffect(() => {
+    setSystemNowSec(getSystemNowSec());
+    const timer = window.setInterval(() => {
+      setSystemNowSec(getSystemNowSec());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setOtpDigits(['', '', '']);
+    setOtpError(false);
+    setPinAttempts(0);
+    setPinLockedUntil(null);
+    setLockRemainingSec(0);
+    setQrScannerOpen(false);
+    setClientConfirmSent(false);
+    setRulePopup(null);
+  }, [activeOrderId, screenId]);
+
+  useEffect(() => {
+    if (!pinLockedUntil) {
+      setLockRemainingSec(0);
+      return;
+    }
+    const updateRemaining = () => {
+      const diff = Math.ceil((pinLockedUntil - Date.now()) / 1000);
+      if (diff <= 0) {
+        setPinLockedUntil(null);
+        setPinAttempts(0);
+        setLockRemainingSec(0);
+      } else {
+        setLockRemainingSec(diff);
+      }
+    };
+    updateRemaining();
+    const timer = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(timer);
+  }, [pinLockedUntil]);
 
   // Withdraw S04 states (Bank Transfer ONLY, no e-wallets)
   const [withdrawRaw, setWithdrawRaw] = useState('500000');
@@ -456,12 +538,403 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
     );
   }
 
-  // S02: SVC Chi tiết đơn & Check-in mã an toàn
+  // S02: SVC Chi tiết đơn & Quy trình mốc giờ + Check-in mã 3 số
   if (screenId === 'S02') {
     const ord = orders.find((o) => o.id === activeOrderId) ?? orders[0];
     const platformFee = Math.round(ord.packageTotal * 0.15);
     const pitTax = Math.round(ord.packageTotal * 0.025);
     const netPayout = ord.packageTotal - platformFee - pitTax;
+
+    const durationMin = getOrderDurationMinutes(ord);
+    const milestones = computeOrderMilestones(
+      ord.scheduleTime,
+      durationMin,
+      ord.startedAt
+    );
+    const nowSec = systemNowSec;
+    const systemTimeStr = formatSecToHMS(nowSec);
+    const hasStarted = Boolean(ord.startedAt || ord.status === 'active' || ord.status === 'done' || ord.status === 'review');
+
+    const moveEval = evaluateMoveAction(nowSec, milestones);
+    const arriveEval = evaluateArriveAction(nowSec, milestones);
+    const startEval = evaluateStartAction(nowSec, milestones);
+    const endEval = evaluateEndAction(nowSec, milestones, hasStarted);
+
+    const recordRuleEvent = (
+      step: 'move' | 'arrive' | 'start' | 'end',
+      evalResult: TimelineActionEval,
+      timeLabel: string,
+      extraPatch?: Partial<OrderItem>
+    ) => {
+      const nextEvent: OrderRuleEvent = {
+        id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        step,
+        timeLabel,
+        severity: evalResult.severity,
+        title: evalResult.title,
+        detail: evalResult.message,
+        adminRuleNote: evalResult.adminRuleNote,
+      };
+      onPatchOrder(ord.id, {
+        ...extraPatch,
+        ruleEvents: [nextEvent, ...(ord.ruleEvents ?? [])],
+      });
+    };
+
+    const handlePressMove = () => {
+      if (ord.isOperationLocked) {
+        setRulePopup({
+          step: 'move',
+          timeLabel: formatSecToHMS(nowSec),
+          evalResult: {
+            allowed: false,
+            outcome: 'rule3_locked',
+            severity: 'blocked',
+            title: 'Thao tác đơn đang bị khóa',
+            message:
+              'Đơn hàng đã bị khóa thao tác do vi phạm mốc giờ. Vui lòng liên hệ trung tâm CSKH để được hỗ trợ giải quyết.',
+          },
+        });
+        return;
+      }
+      const timeLabel = formatSecToHMS(nowSec);
+      if (!moveEval.allowed) {
+        if (moveEval.outcome === 'blocked_past_t') {
+          recordRuleEvent('move', moveEval, timeLabel);
+        }
+        setRulePopup({ step: 'move', timeLabel, evalResult: moveEval });
+        return;
+      }
+      recordRuleEvent('move', moveEval, timeLabel, {
+        movingAt: timeLabel,
+        statusLabel: 'Đang di chuyển',
+      });
+      onToast(`Đã xác nhận di chuyển lúc ${timeLabel}`);
+    };
+
+    const handlePressArrive = () => {
+      if (ord.isOperationLocked) {
+        setRulePopup({
+          step: 'arrive',
+          timeLabel: formatSecToHMS(nowSec),
+          evalResult: {
+            allowed: false,
+            outcome: 'rule3_locked',
+            severity: 'blocked',
+            title: 'Thao tác đơn đang bị khóa',
+            message:
+              'Đơn hàng đã bị khóa thao tác do vi phạm mốc giờ. Vui lòng liên hệ trung tâm CSKH để được hỗ trợ giải quyết.',
+          },
+        });
+        return;
+      }
+      const timeLabel = formatSecToHMS(nowSec);
+      if (!arriveEval.allowed) {
+        if (arriveEval.outcome === 'blocked_past_t') {
+          recordRuleEvent('arrive', arriveEval, timeLabel);
+        }
+        setRulePopup({ step: 'arrive', timeLabel, evalResult: arriveEval });
+        return;
+      }
+      recordRuleEvent('arrive', arriveEval, timeLabel, {
+        arrivedAt: timeLabel,
+        statusLabel: 'Đã đến điểm hẹn',
+      });
+      onToast(`Đã xác nhận có mặt lúc ${timeLabel}`);
+    };
+
+    const executeStartWithRules = () => {
+      const timeLabel = formatSecToHMS(nowSec);
+      if (ord.isOperationLocked) {
+        setRulePopup({
+          step: 'start',
+          timeLabel,
+          evalResult: {
+            allowed: false,
+            outcome: 'rule3_locked',
+            severity: 'blocked',
+            title: "Khóa thao tác do trễ > 30' (Rule 3)",
+            message:
+              "Hệ thống ghi nhận bạn đã bắt đầu phục vụ trễ hơn 30' so với giờ bắt đầu. Thao tác đơn sẽ bị khóa vui lòng liên hệ với trung tâm CSKH để được hỗ trợ giải quyết, vui lòng xem tại trung tâm vi phạm của KTV",
+          },
+        });
+        return;
+      }
+
+      if (startEval.outcome === 'early') {
+        setQrScannerOpen(false);
+        setRulePopup({ step: 'start', timeLabel, evalResult: startEval });
+        return;
+      }
+
+      if (startEval.outcome === 'rule3_locked') {
+        setQrScannerOpen(false);
+        recordRuleEvent('start', startEval, timeLabel, {
+          isOperationLocked: true,
+          statusLabel: "Đã khóa thao tác (trễ >30')",
+        });
+        setRulePopup({ step: 'start', timeLabel, evalResult: startEval });
+        return;
+      }
+
+      setOtpDigits(['', '', '']);
+      setPinAttempts(0);
+      setPinLockedUntil(null);
+      setOtpError(false);
+      setQrScannerOpen(false);
+
+      const nextStatusLabel =
+        startEval.outcome === 'rule1'
+          ? "Đang phục vụ (Trễ <15')"
+          : startEval.outcome === 'rule2'
+            ? "Đang phục vụ (Vi phạm ≥15')"
+            : 'Đang phục vụ';
+
+      recordRuleEvent('start', startEval, timeLabel, {
+        startedAt: timeLabel,
+        status: 'active',
+        statusLabel: nextStatusLabel,
+      });
+
+      if (startEval.outcome === 'rule1' || startEval.outcome === 'rule2') {
+        setRulePopup({ step: 'start', timeLabel, evalResult: startEval });
+      } else {
+        onToast(`Bắt đầu phục vụ lúc ${timeLabel}`);
+      }
+    };
+
+    const handlePressEnd = () => {
+      const timeLabel = formatSecToHMS(nowSec);
+      if (ord.isOperationLocked) {
+        setRulePopup({
+          step: 'end',
+          timeLabel,
+          evalResult: {
+            allowed: false,
+            outcome: 'rule3_locked',
+            severity: 'blocked',
+            title: 'Thao tác đơn đang bị khóa',
+            message:
+              'Đơn hàng đang bị khóa thao tác. Vui lòng liên hệ trung tâm CSKH để được hỗ trợ giải quyết.',
+          },
+        });
+        return;
+      }
+      if (!endEval.allowed) {
+        if (endEval.outcome === 'blocked_cutoff') {
+          recordRuleEvent('end', endEval, timeLabel);
+        }
+        setRulePopup({ step: 'end', timeLabel, evalResult: endEval });
+        return;
+      }
+      setCollectedCashInput(String(ord.remainingCash));
+      setCompleteModalOrder(ord);
+    };
+
+    const handleResetDemoOrder = () => {
+      setOtpDigits(['', '', '']);
+      setOtpError(false);
+      setPinAttempts(0);
+      setPinLockedUntil(null);
+      setClientConfirmSent(false);
+      setRulePopup(null);
+      onPatchOrder(ord.id, {
+        status: 'pending',
+        statusLabel: 'Chờ phục vụ',
+        movingAt: undefined,
+        arrivedAt: undefined,
+        startedAt: undefined,
+        endedAt: undefined,
+        isOperationLocked: false,
+        ruleEvents: [],
+      });
+      onToast('Đã đặt lại đơn về trạng thái ban đầu');
+    };
+
+    // QA helper: shift demo order schedule T (or startedAt) relative to fixed real system clock
+    const applyOrderScenario = (
+      mode: 'ready_all' | 'early_move' | 'rule1' | 'rule2' | 'rule3' | 'ready_end'
+    ) => {
+      const clampMinute = (s: number) => ((s % 86400) + 86400) % 86400;
+      const toHM = (s: number) => formatSecToHM(clampMinute(s));
+      const toHMS = (s: number) => formatSecToHMS(clampMinute(s));
+      setOtpDigits(['', '', '']);
+      setOtpError(false);
+      setRulePopup(null);
+
+      if (mode === 'ready_all') {
+        const nextT = toHM(nowSec + 15 * 60);
+        onPatchOrder(ord.id, {
+          scheduleTime: nextT,
+          status: 'pending',
+          statusLabel: 'Chờ phục vụ',
+          movingAt: undefined,
+          arrivedAt: undefined,
+          startedAt: undefined,
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã tạo đơn mẫu giờ hẹn T = ${nextT} (đúng khung thao tác)`);
+      } else if (mode === 'early_move') {
+        const nextT = toHM(nowSec + 150 * 60);
+        onPatchOrder(ord.id, {
+          scheduleTime: nextT,
+          status: 'pending',
+          statusLabel: 'Chờ phục vụ',
+          movingAt: undefined,
+          arrivedAt: undefined,
+          startedAt: undefined,
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã tạo đơn mẫu giờ hẹn T = ${nextT} (chưa tới khung -2h)`);
+      } else if (mode === 'rule1') {
+        const nextT = toHM(nowSec - 8 * 60);
+        onPatchOrder(ord.id, {
+          scheduleTime: nextT,
+          status: 'pending',
+          statusLabel: 'Đã đến điểm hẹn',
+          movingAt: toHMS(nowSec - 45 * 60),
+          arrivedAt: toHMS(nowSec - 20 * 60),
+          startedAt: undefined,
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã tạo đơn mẫu T = ${nextT} (trễ 8p · Rule 1)`);
+      } else if (mode === 'rule2') {
+        const nextT = toHM(nowSec - 20 * 60);
+        onPatchOrder(ord.id, {
+          scheduleTime: nextT,
+          status: 'pending',
+          statusLabel: 'Đã đến điểm hẹn',
+          movingAt: toHMS(nowSec - 50 * 60),
+          arrivedAt: toHMS(nowSec - 25 * 60),
+          startedAt: undefined,
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã tạo đơn mẫu T = ${nextT} (trễ 20p · Rule 2)`);
+      } else if (mode === 'rule3') {
+        const nextT = toHM(nowSec - 35 * 60);
+        onPatchOrder(ord.id, {
+          scheduleTime: nextT,
+          status: 'pending',
+          statusLabel: 'Đã đến điểm hẹn',
+          movingAt: toHMS(nowSec - 65 * 60),
+          arrivedAt: toHMS(nowSec - 40 * 60),
+          startedAt: undefined,
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã tạo đơn mẫu T = ${nextT} (trễ 35p · Rule 3 khóa)`);
+      } else if (mode === 'ready_end') {
+        const minRequiredSec = Math.ceil(durationMin * 0.75 * 60);
+        const targetT = clampMinute(nowSec - minRequiredSec - 120);
+        onPatchOrder(ord.id, {
+          scheduleTime: toHM(targetT),
+          status: 'active',
+          statusLabel: 'Đang phục vụ',
+          movingAt: toHMS(targetT - 30 * 60),
+          arrivedAt: toHMS(targetT - 10 * 60),
+          startedAt: toHMS(targetT),
+          endedAt: undefined,
+          isOperationLocked: false,
+          ruleEvents: [],
+        });
+        onToast(`Đã đặt đơn mẫu đang phục vụ đủ ≥75% thời lượng`);
+      }
+    };
+
+    const isPinLocked = lockRemainingSec > 0;
+    const joinedPin = otpDigits.join('');
+
+    const verifyPin = (code: string) => {
+      if (pinLockedUntil && Date.now() < pinLockedUntil) {
+        onToast(`Đang tạm khóa nhập mã. Vui lòng thử lại sau ${lockRemainingSec}s`);
+        return;
+      }
+      if (code.length < 3) {
+        const firstEmpty = otpDigits.findIndex((d) => !d);
+        otpRefs.current[firstEmpty >= 0 ? firstEmpty : 0]?.focus();
+        onToast('Vui lòng nhập đủ 3 số xác nhận từ khách hàng');
+        return;
+      }
+      if (code !== ord.safetyPin) {
+        const nextAttempts = pinAttempts + 1;
+        setPinAttempts(nextAttempts);
+        setOtpError(true);
+        window.setTimeout(() => setOtpError(false), 500);
+        setOtpDigits(['', '', '']);
+        if (nextAttempts >= 5) {
+          setPinLockedUntil(Date.now() + 60 * 1000);
+          setLockRemainingSec(60);
+          onToast('Nhập sai quá 5 lần. Tạm khóa 60 giây, hãy dùng Quét QR.');
+        } else {
+          window.setTimeout(() => otpRefs.current[0]?.focus(), 40);
+          onToast(`Mã 3 số chưa khớp (còn ${5 - nextAttempts} lần thử)`);
+        }
+        return;
+      }
+      executeStartWithRules();
+    };
+
+    const handleDigitChange = (idx: number, raw: string) => {
+      if (isPinLocked || ord.isOperationLocked) return;
+      const digitsOnly = raw.replace(/\D/g, '');
+      if (!digitsOnly) {
+        const next = [...otpDigits];
+        next[idx] = '';
+        setOtpDigits(next);
+        return;
+      }
+      if (digitsOnly.length > 1) {
+        const chars = digitsOnly.slice(0, 3).split('');
+        const next = ['', '', ''];
+        chars.forEach((c, i) => {
+          next[i] = c;
+        });
+        setOtpDigits(next);
+        if (chars.length === 3) {
+          otpRefs.current[2]?.blur();
+          verifyPin(next.join(''));
+        } else {
+          otpRefs.current[chars.length]?.focus();
+        }
+        return;
+      }
+      const next = [...otpDigits];
+      next[idx] = digitsOnly;
+      setOtpDigits(next);
+      if (idx < 2) {
+        otpRefs.current[idx + 1]?.focus();
+      } else {
+        const complete = next.join('');
+        if (complete.length === 3) {
+          otpRefs.current[2]?.blur();
+          verifyPin(complete);
+        }
+      }
+    };
+
+    const handleDigitKeyDown = (
+      idx: number,
+      e: React.KeyboardEvent<HTMLInputElement>
+    ) => {
+      if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+        const next = [...otpDigits];
+        next[idx - 1] = '';
+        setOtpDigits(next);
+        otpRefs.current[idx - 1]?.focus();
+      }
+      if (e.key === 'Enter') {
+        verifyPin(otpDigits.join(''));
+      }
+    };
 
     return (
       <div className="flex flex-col h-full bg-[#f9f9f9]">
@@ -482,8 +955,14 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* Status Card */}
-          <div className="p-4 rounded-2xl bg-gradient-to-br from-[#1bd7d2] to-[#16ada8] text-white space-y-2">
-            <div className="flex items-center justify-between">
+          <div
+            className={`p-4 rounded-2xl text-white space-y-2 ${
+              ord.isOperationLocked
+                ? 'bg-gradient-to-br from-[#FF2442] to-[#C81632]'
+                : 'bg-gradient-to-br from-[#1bd7d2] to-[#16ada8]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11.5px] font-bold opacity-90">
                 Trạng thái hiện tại
               </span>
@@ -491,74 +970,461 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
                 #{ord.code}
               </span>
             </div>
-            <p className="text-[18px] font-extrabold">{ord.statusLabel}</p>
-            <p className="text-[12px] opacity-95 tabular-nums">
-              {ord.scheduleDate} · {ord.scheduleTime}
+            <p className="text-[18px] font-extrabold leading-snug">
+              {ord.statusLabel}
             </p>
+            <p className="text-[12px] opacity-95 tabular-nums">
+              {ord.scheduleDate} · Giờ hẹn {formatSecToHM(milestones.tSec)} ({durationMin}p)
+            </p>
+            {ord.isOperationLocked && (
+              <div className="pt-1 flex items-center justify-between gap-2 border-t border-white/25">
+                <span className="text-[11px] font-semibold flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                  Đơn đang bị khóa thao tác do trễ &gt; 30&apos;
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('S18')}
+                  className="px-2.5 py-1 rounded-lg bg-white text-[#FF2442] text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  Liên hệ CSKH
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Interactive Arrival Check-in & 4-Digit Safety PIN */}
-          {ord.status === 'pending' && (
-            <div className="p-4 rounded-2xl bg-white border border-[#FFCEB0] space-y-3">
-              <div className="flex items-center justify-between">
-                <p className="text-[13px] font-extrabold text-[#17252A] flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#ff2442]" />
-                  <span>Xác thực mã an toàn khi đến nơi</span>
-                </p>
-                <span className="font-mono text-[11px] font-bold text-[#16ADA8]">
-                  Demo PIN: {ord.safetyPin}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={pinInput}
-                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Nhập 4 số từ khách"
-                  className="flex-1 min-w-0 h-11 px-3 rounded-xl bg-[#f9f9f9] border border-[#eeeeee] font-mono text-[14.5px] font-extrabold tracking-widest outline-none focus:border-[#16ADA8] tabular-nums"
-                />
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => {
-                    if (pinInput.trim() !== ord.safetyPin) {
-                      onToast(`Mã PIN chưa khớp (Mã đúng của khách: ${ord.safetyPin})`);
-                      return;
-                    }
-                    setPinInput('');
-                    onUpdateOrderStatus(ord.id, 'active', 'Đang phục vụ');
-                  }}
-                  className="px-4 h-11 rounded-[20px] bg-[#1bd7d2] hover:bg-[#1bd7d2] text-white text-[12px] font-extrabold cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Bắt đầu làm
-                </motion.button>
-              </div>
-            </div>
-          )}
-
-          {ord.status === 'active' && (
-            <div className="p-4 rounded-2xl bg-[#EFFBFB] border border-[#16ADA8] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[13px] font-extrabold text-[#0F7D79]">
-                  Đang thực hiện liệu trình tại nhà
-                </p>
-                <p className="text-[11.5px] text-[#566E74]">
-                  Xác nhận thu tiền còn lại &amp; hoàn tất đơn để nhận thu nhập.
-                </p>
+          {/* Read-only System Clock Bar (synced to real device/server time) */}
+          <div className="p-3.5 rounded-2xl bg-white border border-[#eeeeee] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#EFFBFB] text-[#16ADA8] flex items-center justify-center shrink-0">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12px] font-bold text-[#566E74] leading-tight">
+                    Giờ hệ thống hiện tại
+                  </p>
+                  <p className="text-[15px] font-extrabold text-[#17252A] font-mono tabular-nums leading-tight mt-0.5">
+                    {systemTimeStr}
+                    <span className="ml-2 font-sans text-[11px] font-semibold text-[#748C92]">
+                      · Giờ hẹn T={formatSecToHM(milestones.tSec)}
+                    </span>
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setCollectedCashInput(String(ord.remainingCash));
-                  setCompleteModalOrder(ord);
-                }}
-                className="px-4 h-10 rounded-xl bg-[#1bd7d2] hover:bg-[#1bd7d2] text-white text-[12px] font-extrabold shrink-0 cursor-pointer"
+                onClick={handleResetDemoOrder}
+                className="h-9 px-2.5 rounded-lg bg-[#f4f7f7] hover:bg-[#effbfb] text-[#566E74] hover:text-[#16ada8] text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                title="Đặt lại quy trình đơn"
               >
-                Hoàn tất
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset đơn</span>
               </button>
             </div>
-          )}
+
+            <div className="pt-2 border-t border-[#f2f4f4] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#748C92]">
+                Đồng bộ tự động theo đồng hồ hệ thống (không thể chỉnh sửa)
+              </span>
+              <button
+                type="button"
+                onClick={() => setQaScenarioOpen((v) => !v)}
+                className="text-[11px] font-bold text-[#5077AA] hover:text-[#16ADA8] cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {qaScenarioOpen ? 'Ẩn mẫu đơn' : 'Đổi giờ hẹn mẫu'}
+              </button>
+            </div>
+
+            {qaScenarioOpen && (
+              <div className="pt-1 flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                {[
+                  { id: 'ready_all' as const, label: 'Đúng khung (T=Now+15p)' },
+                  { id: 'early_move' as const, label: 'Quá sớm (<T-2h)' },
+                  { id: 'rule1' as const, label: 'Trễ 8p (Rule 1)' },
+                  { id: 'rule2' as const, label: 'Trễ 20p (Rule 2)' },
+                  { id: 'rule3' as const, label: 'Trễ 35p (Rule 3)' },
+                  { id: 'ready_end' as const, label: 'Đủ 75% End' },
+                ].map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    onClick={() => applyOrderScenario(sc.id)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#f9f9f9] hover:bg-[#EFFBFB] border border-[#e6ebeb] hover:border-[#1bd7d2] text-[11px] font-bold text-[#17252A] shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    {sc.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 4-Stage Sequential Journey Card (no stacked inline step buttons) */}
+          {(() => {
+            const currentStage: 'locked' | 'move' | 'arrive' | 'start' | 'end' | 'finished' =
+              ord.isOperationLocked
+                ? 'locked'
+                : ord.status === 'pending' && !ord.movingAt
+                  ? 'move'
+                  : ord.status === 'pending' && !ord.arrivedAt
+                    ? 'arrive'
+                    : ord.status === 'pending'
+                      ? 'start'
+                      : ord.status === 'active'
+                        ? 'end'
+                        : 'finished';
+
+            const steps = [
+              {
+                key: 'move',
+                num: 1,
+                label: 'Di chuyển',
+                windowText: `${formatSecToHM(milestones.moveOpenSec)}–${formatSecToHM(milestones.moveCloseSec)}`,
+                doneAt: ord.movingAt,
+                active: currentStage === 'move',
+              },
+              {
+                key: 'arrive',
+                num: 2,
+                label: 'Đã đến',
+                windowText: `${formatSecToHM(milestones.arriveOpenSec)}–${formatSecToHM(milestones.arriveCloseSec)}`,
+                doneAt: ord.arrivedAt,
+                active: currentStage === 'arrive',
+              },
+              {
+                key: 'start',
+                num: 3,
+                label: 'Bấm Start',
+                windowText: `${formatSecToHM(milestones.startOpenSec)}–${formatSecToHM(milestones.startCloseSec)}`,
+                doneAt: ord.startedAt,
+                active: currentStage === 'start',
+              },
+              {
+                key: 'end',
+                num: 4,
+                label: 'Bấm End',
+                windowText: `≥${formatSecToHM(milestones.minEndSec)}`,
+                doneAt: ord.endedAt,
+                active: currentStage === 'end',
+              },
+            ];
+
+            return (
+              <div className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-4 shadow-[0_8px_20px_-14px_rgba(23,37,42,0.12)]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[13.5px] font-extrabold text-[#17252A] flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#16ADA8] shrink-0" />
+                    <span>Hành trình thực hiện đơn</span>
+                  </p>
+                  <span className="text-[11px] font-bold text-[#566E74] tabular-nums">
+                    T = {formatSecToHM(milestones.tSec)} ({durationMin}p)
+                  </span>
+                </div>
+
+                {/* 4-Step Sequential Progress Grid */}
+                <div className="grid grid-cols-4 gap-1.5">
+                  {steps.map((st) => {
+                    const isDone = Boolean(st.doneAt);
+                    return (
+                      <div
+                        key={st.key}
+                        className={`p-2 rounded-xl border text-center space-y-1 transition-colors ${
+                          isDone
+                            ? 'bg-[#F3FBF7] border-[#CBEFD9]'
+                            : st.active
+                              ? 'bg-[#EFFBFB] border-[#1bd7d2]'
+                              : 'bg-[#f9f9f9] border-[#eeeeee]'
+                        }`}
+                      >
+                        <div className="flex justify-center">
+                          <span
+                            className={`w-5 h-5 rounded-full text-[10.5px] font-extrabold flex items-center justify-center ${
+                              isDone
+                                ? 'bg-[#00B26A] text-white'
+                                : st.active
+                                  ? 'bg-[#1bd7d2] text-white'
+                                  : 'bg-[#E2E8EA] text-[#748C92]'
+                            }`}
+                          >
+                            {isDone ? '✓' : st.num}
+                          </span>
+                        </div>
+                        <p
+                          className={`text-[10.5px] font-extrabold leading-tight ${
+                            isDone
+                              ? 'text-[#008A52]'
+                              : st.active
+                                ? 'text-[#0F7D79]'
+                                : 'text-[#748C92]'
+                          }`}
+                        >
+                          {st.label}
+                        </p>
+                        <p className="font-mono text-[9.5px] font-bold text-[#566E74] tabular-nums leading-tight">
+                          {st.doneAt ? st.doneAt.slice(0, 5) : st.windowText}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Stage 1 Detail: Chờ bắt đầu di chuyển */}
+                {currentStage === 'move' && (
+                  <div className="p-3.5 rounded-xl bg-[#f9f9f9] space-y-1.5">
+                    <p className="text-[12.5px] font-extrabold text-[#17252A]">
+                      Bước 1/4 · Chuẩn bị xuất phát
+                    </p>
+                    <p className="text-[11.5px] text-[#566E74] leading-relaxed">
+                      Khung giờ hợp lệ: <strong className="text-[#17252A] tabular-nums">{formatSecToHM(milestones.moveOpenSec)} – {formatSecToHM(milestones.moveCloseSec)}</strong> (sớm tối đa 2 giờ, không muộn hơn giờ hẹn {formatSecToHM(milestones.tSec)}).
+                    </p>
+                    <p
+                      className={`text-[11px] font-bold tabular-nums ${
+                        moveEval.severity === 'ok'
+                          ? 'text-[#00B26A]'
+                          : moveEval.severity === 'warning'
+                            ? 'text-[#B45309]'
+                            : 'text-[#FF2442]'
+                      }`}
+                    >
+                      {moveEval.outcome === 'ok'
+                        ? `Mốc ${systemTimeStr}: Hợp lệ — Bấm nút cố định bên dưới để di chuyển`
+                        : moveEval.outcome === 'early'
+                          ? `Mốc ${systemTimeStr}: Cảnh báo — Chưa đến ${formatSecToHM(milestones.moveOpenSec)}`
+                          : `Mốc ${systemTimeStr}: Bị chặn — Đã quá giờ hẹn ${formatSecToHM(milestones.tSec)}`}
+                    </p>
+                  </div>
+                )}
+
+                {/* Stage 2 Detail: Đang di chuyển -> chờ xác nhận đã đến */}
+                {currentStage === 'arrive' && (
+                  <div className="p-3.5 rounded-xl bg-[#EFFBFB] space-y-1.5">
+                    <p className="text-[12.5px] font-extrabold text-[#0F7D79] flex items-center gap-1.5">
+                      <Navigation className="w-3.5 h-3.5 shrink-0" />
+                      <span>Bước 2/4 · Đang trên đường đến điểm hẹn</span>
+                    </p>
+                    <p className="text-[11.5px] text-[#3D5258] leading-relaxed">
+                      Đã xuất phát lúc <strong className="tabular-nums">{ord.movingAt}</strong>. Khi tới địa chỉ khách, bấm nút cố định bên dưới trong khung <strong className="tabular-nums">{formatSecToHM(milestones.arriveOpenSec)} – {formatSecToHM(milestones.arriveCloseSec)}</strong>.
+                    </p>
+                    <p
+                      className={`text-[11px] font-bold tabular-nums ${
+                        arriveEval.severity === 'ok'
+                          ? 'text-[#00B26A]'
+                          : arriveEval.severity === 'warning'
+                            ? 'text-[#B45309]'
+                            : 'text-[#FF2442]'
+                      }`}
+                    >
+                      {arriveEval.outcome === 'ok'
+                        ? `Mốc ${systemTimeStr}: Hợp lệ — Sẵn sàng xác nhận đã đến`
+                        : arriveEval.outcome === 'early'
+                          ? `Mốc ${systemTimeStr}: Cảnh báo — Chưa đến ${formatSecToHM(milestones.arriveOpenSec)}`
+                          : `Mốc ${systemTimeStr}: Bị chặn — Đã quá giờ hẹn ${formatSecToHM(milestones.tSec)}`}
+                    </p>
+                  </div>
+                )}
+
+                {/* Stage 3 Detail: Đã đến -> Nhập mã 3 số / QR để Bấm Start */}
+                {currentStage === 'start' && (
+                  <div className="space-y-3 pt-1">
+                    <div className="px-3 py-2.5 rounded-xl bg-[#f9f9f9] text-[11px] space-y-1">
+                      <p className="font-extrabold text-[#17252A]">
+                        Bước 3/4 · Đã đến lúc {ord.arrivedAt} — Xác thực mã 3 số để Bấm Start
+                      </p>
+                      <p
+                        className={`font-bold tabular-nums ${
+                          startEval.severity === 'ok'
+                            ? 'text-[#00B26A]'
+                            : startEval.severity === 'warning'
+                              ? 'text-[#B45309]'
+                              : startEval.severity === 'violation'
+                                ? 'text-[#EA580C]'
+                                : 'text-[#FF2442]'
+                        }`}
+                      >
+                        {startEval.outcome === 'ok' && `Mốc ${systemTimeStr}: Hợp lệ — Start bình thường (${formatSecToHM(milestones.startOpenSec)}–${formatSecToHM(milestones.tSec)})`}
+                        {startEval.outcome === 'early' && `Mốc ${systemTimeStr}: Cảnh báo — Chưa đến cửa sổ Start (${formatSecToHM(milestones.startOpenSec)})`}
+                        {startEval.outcome === 'rule1' && `Mốc ${systemTimeStr}: Rule 1 (Trễ <15') — Cho Start + Popup nhắc nhở`}
+                        {startEval.outcome === 'rule2' && `Mốc ${systemTimeStr}: Rule 2 (Trễ 15'–30') — Cho Start + Popup vi phạm`}
+                        {startEval.outcome === 'rule3_locked' && `Mốc ${systemTimeStr}: Rule 3 (Trễ >30') — BỊ CHẶN & Khóa thao tác`}
+                      </p>
+                      <p className="text-[#566E74] tabular-nums">
+                        Demo PIN khách: <strong className="font-mono text-[#17252A]">{ord.safetyPin}</strong> · GPS khớp điểm hẹn
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <p className="text-[11.5px] text-[#566E74] text-center">
+                        Nhập 3 số trên màn hình khách hoặc quét QR rồi bấm nút Start cố định bên dưới
+                      </p>
+                      <motion.div
+                        animate={otpError ? { x: [0, -7, 7, -5, 5, 0] } : { x: 0 }}
+                        transition={{ duration: 0.32 }}
+                        className="grid grid-cols-3 gap-3 max-w-[210px] mx-auto"
+                      >
+                        {[0, 1, 2].map((idx) => (
+                          <input
+                            key={idx}
+                            ref={(el) => {
+                              otpRefs.current[idx] = el;
+                            }}
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            maxLength={3}
+                            disabled={isPinLocked || ord.isOperationLocked}
+                            value={otpDigits[idx]}
+                            onChange={(e) => handleDigitChange(idx, e.target.value)}
+                            onKeyDown={(e) => handleDigitKeyDown(idx, e)}
+                            aria-label={`Số thứ ${idx + 1} của mã 3 số`}
+                            className={`h-13 w-full rounded-xl text-center font-mono text-[22px] font-extrabold tabular-nums outline-none transition-all ${
+                              isPinLocked || ord.isOperationLocked
+                                ? 'bg-[#f4f6f6] border border-[#e2e7e8] text-[#9EB0B4] cursor-not-allowed'
+                                : otpError
+                                  ? 'bg-[#FFF5F6] border-[1.5px] border-[#FF2442] text-[#FF2442]'
+                                  : otpDigits[idx]
+                                    ? 'bg-[#EFFBFB] border-[1.5px] border-[#1bd7d2] text-[#17252A]'
+                                    : 'bg-[#f9f9f9] border border-[#DDE7E9] text-[#17252A] focus:border-[#1bd7d2] focus:bg-white'
+                            }`}
+                          />
+                        ))}
+                      </motion.div>
+
+                      {isPinLocked && (
+                        <p className="text-[11.5px] text-[#FF2442] font-semibold text-center tabular-nums">
+                          Tạm khóa nhập mã ({lockRemainingSec}s) · Hãy dùng Quét QR hoặc gửi yêu cầu qua app
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setQrScannerOpen(true)}
+                        className="h-10 px-3 rounded-xl bg-white border-[1.5px] border-[#1bd7d2] text-[#16ada8] hover:bg-[#effbfb] text-[11.5px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <QrCode className="w-4 h-4 shrink-0" />
+                        <span>Quét QR khách</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!clientConfirmSent) {
+                            setClientConfirmSent(true);
+                            onToast('Đã gửi yêu cầu xác nhận đến ứng dụng của khách');
+                          } else {
+                            executeStartWithRules();
+                          }
+                        }}
+                        className="h-10 px-3 rounded-xl bg-[#f4f7f7] hover:bg-[#effbfb] text-[#3D5258] text-[11.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{clientConfirmSent ? 'Khách đã xác nhận' : 'Gửi xác nhận app'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Stage 4 Detail: Đang thực hiện -> Quy tắc 75% & Hạn chót End */}
+                {currentStage === 'end' && (
+                  <div className="p-3.5 rounded-xl bg-[#EFFBFB] border border-[#16ADA8]/40 space-y-1.5">
+                    <p className="text-[12.5px] font-extrabold text-[#0F7D79]">
+                      Bước 4/4 · Đang thực hiện dịch vụ (Start: {ord.startedAt ?? formatSecToHMS(milestones.tSec)})
+                    </p>
+                    <div className="text-[11px] text-[#3D5258] space-y-0.5 tabular-nums">
+                      <p>
+                        Mốc tính 75%: <strong>{formatSecToHM(milestones.anchorStartSec)}</strong> (min(Start, T)) → Được End từ <strong>{formatSecToHM(milestones.minEndSec)}</strong>
+                      </p>
+                      <p>
+                        Kết thúc dự kiến: {formatSecToHM(milestones.scheduledEndSec)} · Hạn chót End: <strong>{formatSecToHM(milestones.hardEndCutoffSec)}</strong> (+30p)
+                      </p>
+                    </div>
+                    <p
+                      className={`text-[11px] font-bold tabular-nums ${
+                        endEval.allowed
+                          ? 'text-[#00B26A]'
+                          : endEval.severity === 'warning'
+                            ? 'text-[#B45309]'
+                            : 'text-[#FF2442]'
+                      }`}
+                    >
+                      {endEval.outcome === 'ok' && `Mốc ${systemTimeStr}: Đạt ≥75% — Bấm nút cố định bên dưới để End`}
+                      {endEval.outcome === 'early' && `Mốc ${systemTimeStr}: Cảnh báo — Chưa đủ 75% (cần ≥ ${formatSecToHM(milestones.minEndSec)})`}
+                      {endEval.outcome === 'blocked_cutoff' && `Mốc ${systemTimeStr}: Bị chặn — Quá hạn chót ${formatSecToHM(milestones.hardEndCutoffSec)}`}
+                    </p>
+                  </div>
+                )}
+
+                {/* Finished State */}
+                {currentStage === 'finished' && (
+                  <div className="p-3.5 rounded-xl bg-[#F3FBF7] border border-[#CBEFD9] space-y-1">
+                    <p className="text-[12.5px] font-extrabold text-[#008A52]">
+                      Đơn hàng đã hoàn tất hành trình
+                    </p>
+                    <p className="text-[11px] text-[#3D5258] tabular-nums">
+                      Di chuyển: {ord.movingAt ?? '—'} · Đã đến: {ord.arrivedAt ?? '—'} · Start: {ord.startedAt ?? '—'} · End: {ord.endedAt ?? '—'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Trạng thái / Lịch sử đơn & Cảnh báo Admin Rules */}
+          <div className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[13px] font-extrabold text-[#17252A] flex items-center gap-1.5">
+                <History className="w-4 h-4 text-[#16ADA8]" />
+                <span>Lịch sử thao tác &amp; Admin Rules</span>
+              </p>
+              <span className="text-[11px] font-bold text-[#748C92] tabular-nums">
+                {(ord.ruleEvents ?? []).length} sự kiện
+              </span>
+            </div>
+
+            {(!ord.ruleEvents || ord.ruleEvents.length === 0) ? (
+              <p className="text-[11.5px] text-[#748C92] leading-relaxed">
+                Chưa có sự kiện hay cảnh báo nào được ghi nhận. Bấm nút hành động cố định bên dưới để đi qua từng bước và xem log ghi nhận rule.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {ord.ruleEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className={`p-3 rounded-xl border text-[11.5px] space-y-1 ${
+                      ev.severity === 'ok'
+                        ? 'bg-[#F3FBF7] border-[#CBEFD9]'
+                        : ev.severity === 'warning'
+                          ? 'bg-[#FFFBEB] border-[#FDE68A]'
+                          : 'bg-[#FFF5F6] border-[#FECDD3]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`font-extrabold ${
+                          ev.severity === 'ok'
+                            ? 'text-[#008A52]'
+                            : ev.severity === 'warning'
+                              ? 'text-[#B45309]'
+                              : 'text-[#D91B36]'
+                        }`}
+                      >
+                        {ev.title}
+                      </span>
+                      <span className="font-mono text-[10.5px] font-bold text-[#566E74] tabular-nums">
+                        {ev.timeLabel}
+                      </span>
+                    </div>
+                    <p className="text-[#3D5258] leading-snug">{ev.detail}</p>
+                    {ev.adminRuleNote && (
+                      <p className="text-[10.5px] font-semibold text-[#566E74] pt-1 border-t border-black/5">
+                        {ev.adminRuleNote}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Action shortcuts matching Figma Booking & Hoàn tất */}
           <div className="grid grid-cols-2 gap-3">
@@ -631,6 +1497,160 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
           </div>
         </div>
 
+        {/* Single Fixed Bottom Action Button (transitions step-by-step per stage) */}
+        {(() => {
+          let label = '';
+          let subNote = '';
+          let toneClass = 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white';
+          let handleClick = () => {};
+
+          if (ord.isOperationLocked) {
+            label = 'Đơn bị khóa · Liên hệ CSKH';
+            subNote = "Trễ quá 30' so với giờ bắt đầu — cần CSKH hỗ trợ mở khóa";
+            toneClass = 'bg-[#FF2442] hover:bg-[#E01C38] text-white';
+            handleClick = () => onNavigate('S18');
+          } else if (ord.status === 'pending' && !ord.movingAt) {
+            label = 'Bắt đầu di chuyển';
+            subNote = `Bước 1/4 · Cửa sổ ${formatSecToHM(milestones.moveOpenSec)}–${formatSecToHM(milestones.moveCloseSec)}`;
+            toneClass = moveEval.allowed
+              ? 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white'
+              : moveEval.severity === 'warning'
+                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-white'
+                : 'bg-[#FF2442] hover:bg-[#E01C38] text-white';
+            handleClick = handlePressMove;
+          } else if (ord.status === 'pending' && !ord.arrivedAt) {
+            label = 'Xác nhận đã đến';
+            subNote = `Bước 2/4 · Cửa sổ ${formatSecToHM(milestones.arriveOpenSec)}–${formatSecToHM(milestones.arriveCloseSec)}`;
+            toneClass = arriveEval.allowed
+              ? 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white'
+              : arriveEval.severity === 'warning'
+                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-white'
+                : 'bg-[#FF2442] hover:bg-[#E01C38] text-white';
+            handleClick = handlePressArrive;
+          } else if (ord.status === 'pending') {
+            label = 'Bấm Start · Bắt đầu phục vụ';
+            subNote = `Bước 3/4 · Cửa sổ ${formatSecToHM(milestones.startOpenSec)}–${formatSecToHM(milestones.startCloseSec)} (cần mã 3 số)`;
+            toneClass =
+              startEval.outcome === 'rule3_locked'
+                ? 'bg-[#FF2442] hover:bg-[#E01C38] text-white'
+                : startEval.outcome === 'early'
+                  ? 'bg-[#F59E0B] hover:bg-[#D97706] text-white'
+                  : 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white';
+            handleClick = () => {
+              if (startEval.outcome === 'early' || startEval.outcome === 'rule3_locked') {
+                executeStartWithRules();
+                return;
+              }
+              verifyPin(joinedPin);
+            };
+          } else if (ord.status === 'active') {
+            label = 'Bấm End · Hoàn tất dịch vụ';
+            subNote = `Bước 4/4 · Đủ 75% từ ${formatSecToHM(milestones.minEndSec)} · Chót ${formatSecToHM(milestones.hardEndCutoffSec)}`;
+            toneClass = endEval.allowed
+              ? 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white'
+              : endEval.severity === 'warning'
+                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-white'
+                : 'bg-[#FF2442] hover:bg-[#E01C38] text-white';
+            handleClick = handlePressEnd;
+          } else {
+            return null;
+          }
+
+          return (
+            <div className="shrink-0 bg-white border-t border-[#eeeeee] px-4 pt-2.5 pb-4 space-y-1.5 shadow-[0_-8px_20px_-14px_rgba(23,37,42,0.12)]">
+              <p className="text-[11px] font-semibold text-[#566E74] text-center tabular-nums truncate">
+                {subNote}
+              </p>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.98 }}
+                onClick={handleClick}
+                className={`w-full h-12 rounded-[20px] text-[14px] font-extrabold flex items-center justify-center cursor-pointer transition-colors whitespace-nowrap ${toneClass}`}
+              >
+                {label}
+              </motion.button>
+            </div>
+          );
+        })()}
+
+        {/* Popup Rule Cảnh báo / Vi phạm / Khóa thao tác cho KTV */}
+        <AnimatePresence>
+          {rulePopup && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-50 bg-[#17252A]/60 backdrop-blur-[2px] flex items-center justify-center p-5"
+              onClick={() => setRulePopup(null)}
+            >
+              <motion.div
+                initial={{ scale: 0.92, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.92, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full rounded-3xl bg-white p-5 space-y-4 shadow-2xl"
+              >
+                <div className="flex flex-col items-center text-center space-y-2.5">
+                  <div
+                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
+                      rulePopup.evalResult.severity === 'warning'
+                        ? 'bg-[#FFF4E5] text-[#D97706]'
+                        : 'bg-[#FFE8EC] text-[#FF2442]'
+                    }`}
+                  >
+                    {rulePopup.evalResult.outcome === 'rule3_locked' ? (
+                      <Lock className="w-6 h-6" />
+                    ) : rulePopup.evalResult.severity === 'warning' ? (
+                      <AlertTriangle className="w-6 h-6" />
+                    ) : (
+                      <ShieldAlert className="w-6 h-6" />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-[15px] font-extrabold text-[#17252A]">
+                      {rulePopup.evalResult.title}
+                    </p>
+                    <p className="font-mono text-[11.5px] font-bold text-[#748C92] tabular-nums">
+                      Thời điểm thao tác: {rulePopup.timeLabel}
+                    </p>
+                  </div>
+                  <p className="text-[12.5px] text-[#3D5258] leading-relaxed">
+                    {rulePopup.evalResult.message}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {(rulePopup.evalResult.severity === 'blocked' ||
+                    rulePopup.evalResult.outcome === 'rule3_locked') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRulePopup(null);
+                        onNavigate('S18');
+                      }}
+                      className="w-full h-11 rounded-[20px] bg-[#FF2442] hover:bg-[#E01C38] text-white text-[13px] font-extrabold cursor-pointer"
+                    >
+                      Liên hệ trung tâm CSKH
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setRulePopup(null)}
+                    className={`w-full h-11 rounded-[20px] text-[13px] font-extrabold cursor-pointer ${
+                      rulePopup.evalResult.severity === 'blocked' ||
+                      rulePopup.evalResult.outcome === 'rule3_locked'
+                        ? 'bg-white border-[1.5px] border-[#DDE7E9] text-[#566E74] hover:bg-[#f9f9f9]'
+                        : 'bg-[#1bd7d2] hover:bg-[#16ada8] text-white'
+                    }`}
+                  >
+                    Đã hiểu
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Popup xác nhận thu tiền còn lại (confirmOrder) */}
         <AnimatePresence>
           {completeModalOrder && (
@@ -676,6 +1696,10 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const timeLabel = formatSecToHMS(nowSec);
+                      recordRuleEvent('end', endEval, timeLabel, {
+                        endedAt: timeLabel,
+                      });
                       onUpdateOrderStatus(completeModalOrder.id, 'done', 'Hoàn thành');
                       setCompleteModalOrder(null);
                     }}
@@ -685,6 +1709,69 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
                   </button>
                 </div>
               </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {/* In-app QR Scanner Overlay for S02 */}
+        <AnimatePresence>
+          {qrScannerOpen && ord.status === 'pending' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 z-40 bg-[#101C1F]/95 text-white flex flex-col justify-between p-5"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-[15px] font-extrabold">Quét mã QR Check-in</p>
+                  <p className="text-[11.5px] text-white/70">
+                    Đơn #{ord.code} · {ord.serviceName}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQrScannerOpen(false)}
+                  aria-label="Đóng trình quét QR"
+                  className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex flex-col items-center space-y-5">
+                <div className="relative w-56 h-56 rounded-3xl bg-white/5 border border-white/15 flex items-center justify-center overflow-hidden">
+                  <span className="absolute top-3 left-3 w-7 h-7 border-t-[3px] border-l-[3px] border-[#1bd7d2] rounded-tl-xl" />
+                  <span className="absolute top-3 right-3 w-7 h-7 border-t-[3px] border-r-[3px] border-[#1bd7d2] rounded-tr-xl" />
+                  <span className="absolute bottom-3 left-3 w-7 h-7 border-b-[3px] border-l-[3px] border-[#1bd7d2] rounded-bl-xl" />
+                  <span className="absolute bottom-3 right-3 w-7 h-7 border-b-[3px] border-r-[3px] border-[#1bd7d2] rounded-br-xl" />
+                  <QrCode className="w-24 h-24 text-white/35" />
+                  <motion.div
+                    animate={{ y: [-76, 76, -76] }}
+                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                    className="absolute left-5 right-5 h-0.5 bg-[#1bd7d2] shadow-[0_0_12px_#1bd7d2]"
+                  />
+                </div>
+                <p className="text-[12.5px] text-white/80 text-center max-w-[260px] leading-relaxed">
+                  Đưa camera vào mã QR trên màn hình Chi tiết lịch hẹn của khách hàng để xác thực tự động.
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={executeStartWithRules}
+                  className="w-full h-12 rounded-[20px] bg-[#1bd7d2] hover:bg-[#16ada8] text-white text-[13.5px] font-extrabold cursor-pointer transition-colors"
+                >
+                  Xác nhận quét QR thành công
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQrScannerOpen(false)}
+                  className="w-full h-11 rounded-[20px] bg-white/10 hover:bg-white/15 text-white text-[12.5px] font-bold cursor-pointer transition-colors"
+                >
+                  Quay lại nhập 3 số
+                </button>
+              </div>
             </motion.div>
           )}
         </AnimatePresence>
@@ -1978,7 +3065,7 @@ export const SvcScreens: React.FC<SvcScreensProps> = ({
         {[
           'Dạ em đang trên đường qua ạ',
           'Em đã tới sảnh tòa nhà rồi ạ',
-          'Chị cho em xin mã PIN 4 số nhé',
+          'Chị cho em xin mã 3 số nhé',
         ].map((q) => (
           <button
             key={q}

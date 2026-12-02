@@ -237,6 +237,23 @@ export interface OrderItem {
   extraMinutes: number;
   extraFee: number;
   reviewed?: boolean;
+  startedAt?: string;
+  movingAt?: string;
+  arrivedAt?: string;
+  endedAt?: string;
+  durationMinutes?: number;
+  isOperationLocked?: boolean;
+  ruleEvents?: OrderRuleEvent[];
+}
+
+export interface OrderRuleEvent {
+  id: string;
+  step: 'move' | 'arrive' | 'start' | 'end';
+  timeLabel: string;
+  severity: 'ok' | 'warning' | 'violation' | 'blocked';
+  title: string;
+  detail: string;
+  adminRuleNote?: string;
 }
 
 export interface AppNotification {

@@ -41,6 +41,7 @@ import {
 import {
   COUNTRY_DIAL_CODES,
   formatVnd,
+  maskReviewerName,
   TECHNICIANS,
   VAVA_PRODUCT_PHOTOS,
 } from '../../../data/appMockData';
@@ -1768,7 +1769,9 @@ export const SvcExtendedScreens: React.FC<SvcExtendedScreensProps> = ({
               {TECHNICIANS[0].reviews.map((rv) => (
                 <div key={rv.id} className="p-4 rounded-2xl bg-white border border-[#eeeeee] space-y-2">
                   <div className="flex items-center justify-between">
-                    <p className="text-[13px] font-extrabold text-[#17252A]">{rv.author}</p>
+                    <p className="text-[13px] font-extrabold text-[#17252A]">
+                      {maskReviewerName(rv.author)}
+                    </p>
                     <span className="text-[11.5px] font-extrabold text-[#ff2442]">★ {rv.rating}.0</span>
                   </div>
                   <p className="text-[12.5px] text-[#566E74] leading-relaxed">{rv.comment}</p>
